@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Building2, Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import type { Company } from "../../types";
+import type { Company, DrawerTarget } from "../../types";
 import { api } from "../../lib/api";
 import { exportRecordsToExcel } from "../../lib/spreadsheet";
 import { formatCurrencyTotals } from "../../lib/format";
@@ -11,6 +11,7 @@ interface Props {
   onStatsChange: () => Promise<void>;
   notify: (text: string, kind?: "success" | "error" | "info") => void;
   onGoImport: () => void;
+  onOpenDrawer: (target: DrawerTarget) => void;
 }
 
 const EMPTY_FORM: Partial<Company> = {
@@ -26,7 +27,7 @@ const EMPTY_FORM: Partial<Company> = {
   notes: "",
 };
 
-export function CompaniesView({ onStatsChange, notify, onGoImport }: Props) {
+export function CompaniesView({ onStatsChange, notify, onGoImport, onOpenDrawer }: Props) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -174,8 +175,15 @@ export function CompaniesView({ onStatsChange, notify, onGoImport }: Props) {
                 {companies.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3">
-                      <div className="font-semibold text-slate-900">{c.name}</div>
-                      {c.domain && <div className="text-[11px] text-indigo-600">{c.domain}</div>}
+                      <button
+                        onClick={() => onOpenDrawer({ type: "company", id: c.id })}
+                        className="text-left group"
+                      >
+                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600">
+                          {c.name}
+                        </div>
+                        {c.domain && <div className="text-[11px] text-indigo-600">{c.domain}</div>}
+                      </button>
                     </td>
                     <td className="px-4 py-3 text-slate-600">{c.industry || "—"}</td>
                     <td className="px-4 py-3 text-slate-500">

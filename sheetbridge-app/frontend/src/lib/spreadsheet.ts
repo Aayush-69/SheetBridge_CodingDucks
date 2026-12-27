@@ -6,6 +6,11 @@ export interface LoadedWorkbook {
   buffer: ArrayBuffer;
 }
 
+export interface SheetParseResult extends ParsedSheetData {
+  headerRowIndex: number;
+  previewMatrix: string[][];
+}
+
 /**
  * Dynamically imports SheetJS only when needed, keeping the initial bundle small.
  */
@@ -22,24 +27,27 @@ export async function openSpreadsheetFile(file: File): Promise<LoadedWorkbook> {
 
 export async function parseSheetFromWorkbook(
   workbook: LoadedWorkbook,
-  sheetName: string
-): Promise<ParsedSheetData> {
+  sheetName: string,
+  explicitHeaderRow?: number
+): Promise<SheetParseResult> {
   const XLSX = await import("xlsx");
   const wb = XLSX.read(workbook.buffer, { type: "array", raw: true, cellDates: false });
   const ws = wb.Sheets[sheetName];
   if (!ws) {
-    return { filename: workbook.filename, sheetName, headers: [], rows: [] };
+    return { filename: workbook.filename, sheetName, headers: [], rows: [], headerRowIndex: 0, previewMatrix: [] };
   }
 
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "", raw: true });
   if (matrix.length === 0) {
-    return { filename: workbook.filename, sheetName, headers: [], rows: [] };
+    return { filename: workbook.filename, sheetName, headers: [], rows: [], headerRowIndex: 0, previewMatrix: [] };
   }
 
-  // Pick the first non-empty row as header row
-  let headerIdx = matrix.findIndex((row) =>
-    Array.isArray(row) && row.some((cell) => String(cell ?? "").trim() !== "")
-  );
+  let headerIdx =
+    typeof explicitHeaderRow === "number" && explicitHeaderRow >= 0 && explicitHeaderRow < matrix.length
+      ? explicitHeaderRow
+      : matrix.findIndex((row) =>
+          Array.isArray(row) && row.some((cell) => String(cell ?? "").trim() !== "")
+        );
   if (headerIdx < 0) headerIdx = 0;
 
   const rawHeaders = (matrix[headerIdx] || []) as unknown[];
@@ -66,7 +74,11 @@ export async function parseSheetFromWorkbook(
     rows.push(obj);
   }
 
-  return { filename: workbook.filename, sheetName, headers, rows };
+  const previewMatrix = matrix.slice(0, 6).map((row) =>
+    (Array.isArray(row) ? row : []).slice(0, 8).map((c) => String(c ?? "").trim())
+  );
+
+  return { filename: workbook.filename, sheetName, headers, rows, headerRowIndex: headerIdx, previewMatrix };
 }
 
 export async function exportRecordsToExcel(

@@ -90,7 +90,7 @@ def preview_import(
     dup_infos, _ = check_duplicates_for_batch(conn, entity_type, cleaned_records)
 
     preview_rows: list[dict[str, Any]] = []
-    summary = {"total": len(rows), "valid_new": 0, "valid_update": 0, "duplicates": 0, "skipped": 0, "errors": 0, "ignored": 0}
+    summary = {"total": len(rows), "valid_new": 0, "valid_update": 0, "duplicates": 0, "fuzzy_duplicates": 0, "skipped": 0, "errors": 0, "ignored": 0}
 
     for idx, (rec, errs, notes, diffs, suggestions, dup) in enumerate(
         zip(cleaned_records, per_row_errors, per_row_notes, per_row_diffs, per_row_suggestions, dup_infos)
@@ -120,6 +120,9 @@ def preview_import(
             status = "new"
             summary["valid_new"] += 1
 
+        if dup.get("fuzzy_match_reason") and status != "ignored" and status != "error":
+            summary["fuzzy_duplicates"] += 1
+
         preview_rows.append({
             "row_index": row_number,
             "data": rec,
@@ -130,6 +133,9 @@ def preview_import(
             "suggestions": suggestions,
             "existing_id": dup["existing_id"],
             "in_file_dup_of": (dup["in_file_dup_of"] + 1) if dup["in_file_dup_of"] is not None else None,
+            "fuzzy_match_reason": dup.get("fuzzy_match_reason"),
+            "fuzzy_match_row": (dup["fuzzy_match_row"] + 1) if dup.get("fuzzy_match_row") is not None else None,
+            "fuzzy_existing_id": dup.get("fuzzy_existing_id"),
         })
 
     quality = _compute_quality_score(entity_type, preview_rows, summary)

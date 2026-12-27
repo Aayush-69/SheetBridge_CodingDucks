@@ -26,6 +26,185 @@ def stats():
         return get_crm_stats(conn)
 
 
+@router.get("/dashboard")
+def dashboard():
+    with get_conn() as conn:
+        base_stats = get_crm_stats(conn)
+
+        lead_breakdown = [
+            {"status": r["lead_status"] or "New", "count": r["cnt"]}
+            for r in conn.execute(
+                "SELECT lead_status, COUNT(*) AS cnt FROM contacts GROUP BY lead_status ORDER BY cnt DESC"
+            ).fetchall()
+        ]
+
+        top_companies = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT c.id, c.name, c.domain, c.industry,
+                       (SELECT COUNT(*) FROM contacts ct WHERE ct.company_id = c.id) AS contact_count,
+                       (SELECT COUNT(*) FROM deals d WHERE d.company_id = c.id) AS deal_count
+                FROM companies c
+                ORDER BY (contact_count + deal_count * 2) DESC, c.id DESC
+                LIMIT 6
+                """
+            ).fetchall()
+        ]
+
+        recent_imports = [
+            {
+                "id": r["id"],
+                "filename": r["filename"],
+                "entity_type": r["entity_type"],
+                "total_rows": r["total_rows"],
+                "created_count": r["created_count"],
+                "updated_count": r["updated_count"],
+                "skipped_count": r["skipped_count"],
+                "failed_count": r["failed_count"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+            }
+            for r in conn.execute(
+                "SELECT * FROM import_batches ORDER BY id DESC LIMIT 5"
+            ).fetchall()
+        ]
+
+        totals_row = conn.execute(
+            """
+            SELECT
+                COALESCE(SUM(total_rows), 0) AS total_processed,
+                COALESCE(SUM(created_count + updated_count), 0) AS total_succeeded,
+                COALESCE(SUM(failed_count), 0) AS total_failed
+            FROM import_batches
+            WHERE status != 'rolled_back'
+            """
+        ).fetchone()
+        processed = int(totals_row["total_processed"] or 0)
+        succeeded = int(totals_row["total_succeeded"] or 0)
+        import_success_rate = round((succeeded / processed) * 100) if processed > 0 else 100
+
+        domains_enriched = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM companies WHERE domain != '' AND domain IS NOT NULL"
+        ).fetchone()["cnt"]
+
+        templates_count = conn.execute("SELECT COUNT(*) AS cnt FROM mapping_templates").fetchone()["cnt"]
+        webhooks_count = conn.execute("SELECT COUNT(*) AS cnt FROM webhook_configs").fetchone()["cnt"]
+
+        return {
+            "stats": base_stats,
+            "lead_breakdown": lead_breakdown,
+            "top_companies": top_companies,
+            "recent_imports": recent_imports,
+            "import_metrics": {
+                "total_processed": processed,
+                "total_succeeded": succeeded,
+                "total_failed": int(totals_row["total_failed"] or 0),
+                "success_rate": import_success_rate,
+                "domains_enriched": domains_enriched,
+                "templates_count": templates_count,
+                "webhooks_count": webhooks_count,
+            },
+        }
+
+
+@router.get("/search")
+def global_search(q: str = Query(default="")):
+    raw = q.strip().lower()
+    if not raw:
+        return {"contacts": [], "companies": [], "deals": []}
+    term = f"%{raw}%"
+    with get_conn() as conn:
+        contacts = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, first_name, last_name, email, company_name, lead_status
+                FROM contacts
+                WHERE lower(first_name) LIKE ? OR lower(last_name) LIKE ?
+                   OR lower(email) LIKE ? OR lower(company_name) LIKE ?
+                LIMIT 6
+                """,
+                (term, term, term, term),
+            ).fetchall()
+        ]
+        companies = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, name, domain, industry
+                FROM companies
+                WHERE lower(name) LIKE ? OR lower(domain) LIKE ? OR lower(industry) LIKE ?
+                LIMIT 6
+                """,
+                (term, term, term),
+            ).fetchall()
+        ]
+        deals = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, title, company_name, value, currency, stage
+                FROM deals
+                WHERE lower(title) LIKE ? OR lower(company_name) LIKE ? OR lower(owner) LIKE ?
+                LIMIT 6
+                """,
+                (term, term, term),
+            ).fetchall()
+        ]
+        return {"contacts": contacts, "companies": companies, "deals": deals}
+
+
+@router.get("/contacts/{contact_id}/detail")
+def contact_detail(contact_id: int):
+    with get_conn() as conn:
+        c = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+        if not c:
+            raise HTTPException(status_code=404, detail="Contact not found")
+        company = None
+        if c["company_id"]:
+            co = conn.execute("SELECT * FROM companies WHERE id = ?", (c["company_id"],)).fetchone()
+            company = dict(co) if co else None
+        deals = [
+            dict(d)
+            for d in conn.execute(
+                "SELECT * FROM deals WHERE contact_id = ? OR lower(contact_email) = ? ORDER BY updated_at DESC",
+                (contact_id, (c["email"] or "").lower()),
+            ).fetchall()
+        ]
+        return {"contact": dict(c), "company": company, "deals": deals}
+
+
+@router.get("/companies/{company_id}/detail")
+def company_detail(company_id: int):
+    with get_conn() as conn:
+        co = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if not co:
+            raise HTTPException(status_code=404, detail="Company not found")
+        contacts = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM contacts WHERE company_id = ? ORDER BY updated_at DESC, id DESC",
+                (company_id,),
+            ).fetchall()
+        ]
+        deals = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM deals WHERE company_id = ? ORDER BY updated_at DESC, id DESC",
+                (company_id,),
+            ).fetchall()
+        ]
+        deal_totals = [
+            dict(t)
+            for t in conn.execute(
+                "SELECT currency, ROUND(SUM(value), 2) AS total FROM deals WHERE company_id = ? GROUP BY currency",
+                (company_id,),
+            ).fetchall()
+        ]
+        return {"company": dict(co), "contacts": contacts, "deals": deals, "deal_totals": deal_totals}
+
+
 # ---------------------------------------------------------------------------
 # Contacts
 # ---------------------------------------------------------------------------

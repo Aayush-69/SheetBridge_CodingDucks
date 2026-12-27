@@ -18,6 +18,7 @@ import {
   openSpreadsheetFile,
   parseSheetFromWorkbook,
   type LoadedWorkbook,
+  type SheetParseResult,
 } from "../../lib/spreadsheet";
 
 interface Props {
@@ -40,7 +41,8 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
   const [dragging, setDragging] = useState(false);
   const [workbook, setWorkbook] = useState<LoadedWorkbook | null>(null);
   const [selectedSheet, setSelectedSheet] = useState("");
-  const [previewData, setPreviewData] = useState<ParsedSheetData | null>(null);
+  const [headerRow, setHeaderRow] = useState<number | undefined>(undefined);
+  const [previewData, setPreviewData] = useState<SheetParseResult | null>(null);
   const [parsing, setParsing] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
 
@@ -81,7 +83,9 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
       setWorkbook(wb);
       const first = wb.sheetNames[0];
       setSelectedSheet(first);
+      setHeaderRow(undefined);
       const parsed = await parseSheetFromWorkbook(wb, first);
+      setHeaderRow(parsed.headerRowIndex);
       setPreviewData(parsed);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not read spreadsheet file.");
@@ -96,6 +100,19 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
     setParsing(true);
     try {
       const parsed = await parseSheetFromWorkbook(workbook, sheetName);
+      setHeaderRow(parsed.headerRowIndex);
+      setPreviewData(parsed);
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const handleHeaderRowChange = async (idx: number) => {
+    if (!workbook || !selectedSheet) return;
+    setHeaderRow(idx);
+    setParsing(true);
+    try {
+      const parsed = await parseSheetFromWorkbook(workbook, selectedSheet, idx);
       setPreviewData(parsed);
     } finally {
       setParsing(false);
@@ -268,6 +285,23 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
                     {workbook.sheetNames.map((sn) => (
                       <option key={sn} value={sn}>
                         {sn}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {previewData.previewMatrix.length > 1 && (
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                  Header Row:
+                  <select
+                    value={headerRow ?? previewData.headerRowIndex}
+                    onChange={(e) => handleHeaderRowChange(Number(e.target.value))}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                  >
+                    {previewData.previewMatrix.slice(0, 5).map((_, idx) => (
+                      <option key={idx} value={idx}>
+                        Row {idx + 1}
                       </option>
                     ))}
                   </select>

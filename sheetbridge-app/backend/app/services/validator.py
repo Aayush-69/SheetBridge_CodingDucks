@@ -108,16 +108,55 @@ def validate_record(entity_type: str, rec: dict[str, Any], parse_errors: list[st
     return errors
 
 
+def _normalize_phone_digits(raw: str) -> str:
+    digits = re.sub(r"\D", "", raw or "")
+    # Compare last 10 digits when country codes differ (+91 9876543210 vs 9876543210)
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def _record_fuzzy_keys(entity_type: str, rec: dict[str, Any]) -> list[tuple[str, str]]:
+    """Secondary fuzzy match keys returning (key_string, human_reason)."""
+    keys: list[tuple[str, str]] = []
+    if entity_type == "contacts":
+        fn = (rec.get("first_name") or "").strip().lower()
+        ln = (rec.get("last_name") or "").strip().lower()
+        co = (rec.get("company_name") or "").strip().lower()
+        if fn and ln and co:
+            keys.append((f"nameco:{fn} {ln}|{co}", "Same name & company"))
+        ph = _normalize_phone_digits(str(rec.get("phone") or ""))
+        if len(ph) == 10:
+            keys.append((f"phone:{ph}", "Same phone number"))
+    return keys
+
+
+def _load_existing_fuzzy_keys(conn: sqlite3.Connection, entity_type: str) -> dict[str, tuple[int, str]]:
+    lookup: dict[str, tuple[int, str]] = {}
+    if entity_type == "contacts":
+        for r in conn.execute("SELECT id, first_name, last_name, company_name, phone FROM contacts").fetchall():
+            fn = (r["first_name"] or "").strip().lower()
+            ln = (r["last_name"] or "").strip().lower()
+            co = (r["company_name"] or "").strip().lower()
+            if fn and ln and co:
+                lookup[f"nameco:{fn} {ln}|{co}"] = (r["id"], "Same name & company")
+            ph = _normalize_phone_digits(str(r["phone"] or ""))
+            if len(ph) == 10:
+                lookup[f"phone:{ph}"] = (r["id"], "Same phone number")
+    return lookup
+
+
 def check_duplicates_for_batch(
     conn: sqlite3.Connection,
     entity_type: str,
     records: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """
-    Annotate each record with match info (`existing_id`, `in_file_dup_of`).
+    Annotate each record with exact match info (`existing_id`, `in_file_dup_of`)
+    and secondary fuzzy match warning (`fuzzy_match_reason`, `fuzzy_match_row`, `fuzzy_existing_id`).
     """
     existing_lookup = _load_existing_keys(conn, entity_type)
+    existing_fuzzy = _load_existing_fuzzy_keys(conn, entity_type)
     seen_in_file: dict[str, int] = {}
+    seen_fuzzy_in_file: dict[str, tuple[int, str]] = {}
     results: list[dict[str, Any]] = []
 
     for idx, rec in enumerate(records):
@@ -137,10 +176,29 @@ def check_duplicates_for_batch(
             for k in keys:
                 seen_in_file[k] = idx
 
+        # Fuzzy duplicate detection (only when NOT already an exact duplicate)
+        fuzzy_reason = None
+        fuzzy_row = None
+        fuzzy_existing_id = None
+        fkeys = _record_fuzzy_keys(entity_type, rec)
+        if existing_id is None and in_file_dup_of is None:
+            for fk, reason in fkeys:
+                if fk in seen_fuzzy_in_file:
+                    fuzzy_row, fuzzy_reason = seen_fuzzy_in_file[fk]
+                    break
+                if fk in existing_fuzzy:
+                    fuzzy_existing_id, fuzzy_reason = existing_fuzzy[fk]
+                    break
+        for fk, reason in fkeys:
+            seen_fuzzy_in_file.setdefault(fk, (idx, reason))
+
         results.append({
             "existing_id": existing_id,
             "in_file_dup_of": in_file_dup_of,
             "is_duplicate": existing_id is not None or in_file_dup_of is not None,
+            "fuzzy_match_reason": fuzzy_reason,
+            "fuzzy_match_row": fuzzy_row,
+            "fuzzy_existing_id": fuzzy_existing_id,
         })
 
     return results, existing_lookup

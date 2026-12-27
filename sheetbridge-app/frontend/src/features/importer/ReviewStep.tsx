@@ -41,6 +41,7 @@ interface Props {
   onEditSourceCell: (rowIdxZeroBased: number, sourceCol: string, value: string) => void;
   onToggleIgnoreRow: (rowNumber: number) => void;
   onAutoFixAll: () => Promise<void>;
+  onBulkTransform: (command: string) => Promise<void>;
   onBack: () => void;
   onCommit: (skipInvalid: boolean) => Promise<void>;
   busy: boolean;
@@ -79,6 +80,7 @@ export function ReviewStep({
   onEditSourceCell,
   onToggleIgnoreRow,
   onAutoFixAll,
+  onBulkTransform,
   onBack,
   onCommit,
   busy,
@@ -86,6 +88,34 @@ export function ReviewStep({
   const [filter, setFilter] = useState<FilterKey>("all");
   const [editing, setEditing] = useState<{ rowIdx: number; fieldKey: string; sourceCol: string; value: string } | null>(null);
   const [expandedRow, setExpandedRow] = useState<number | null>(null);
+  const [transformCmd, setTransformCmd] = useState("");
+
+  const quickChips =
+    entityType === "contacts"
+      ? [
+          "Remove error rows",
+          "Set empty status to Qualified",
+          "Set empty source to Excel Import",
+          "Replace gmial.com with gmail.com",
+        ]
+      : entityType === "deals"
+      ? [
+          "Remove error rows",
+          "Set all currency to INR",
+          "Set empty stage to Qualified",
+        ]
+      : [
+          "Remove error rows",
+          "Set empty country to India",
+        ];
+
+  const handleRunTransform = async (e?: React.FormEvent, preset?: string) => {
+    if (e) e.preventDefault();
+    const cmd = (preset ?? transformCmd).trim();
+    if (!cmd) return;
+    await onBulkTransform(cmd);
+    if (!preset) setTransformCmd("");
+  };
 
   const fieldToSource: Record<string, string> = {};
   Object.entries(mapping).forEach(([src, target]) => {
@@ -179,6 +209,46 @@ export function ReviewStep({
               No auto-fixes pending
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Smart Bulk Transform Command Bar */}
+      <div className="rounded-xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/70 via-white to-slate-50 p-4 shadow-xs">
+        <form onSubmit={handleRunTransform} className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-700">
+            <Wand2 className="h-3.5 w-3.5" />
+            <span>Quick Transform</span>
+          </div>
+          <input
+            type="text"
+            value={transformCmd}
+            onChange={(e) => setTransformCmd(e.target.value)}
+            placeholder='Try: "Set empty status to Qualified", "Replace gmial.com with gmail.com", "Remove error rows"'
+            className="min-w-[240px] flex-1 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-indigo-500"
+          />
+          <button
+            type="submit"
+            disabled={busy || !transformCmd.trim()}
+            className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-40"
+          >
+            Apply Rule
+          </button>
+        </form>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+            Presets:
+          </span>
+          {quickChips.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              onClick={() => handleRunTransform(undefined, chip)}
+              disabled={busy}
+              className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-40"
+            >
+              {chip}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -439,6 +509,24 @@ export function ReviewStep({
                               <span>
                                 Fix typo → <strong>{item.suggestions[0].suggested}</strong>
                               </span>
+                            </div>
+                          ) : item.fuzzy_match_reason ? (
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-1 font-medium text-amber-700">
+                                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  Possible dup: {item.fuzzy_match_reason}
+                                  {item.fuzzy_match_row ? ` (row #${item.fuzzy_match_row})` : " (in CRM)"}
+                                </span>
+                              </div>
+                              {hasDiffs && (
+                                <button
+                                  onClick={() => setExpandedRow(isExpanded ? null : item.row_index)}
+                                  className="text-[10.5px] font-medium text-emerald-700 hover:underline"
+                                >
+                                  + {item.diffs.length} auto-clean{item.diffs.length === 1 ? "" : "s"}
+                                </button>
+                              )}
                             </div>
                           ) : hasDiffs ? (
                             <button

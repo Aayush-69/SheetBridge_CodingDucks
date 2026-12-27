@@ -1,6 +1,6 @@
 export type EntityType = "contacts" | "companies" | "deals";
 export type DuplicatePolicy = "update" | "skip" | "create";
-export type NavTab = "import" | "contacts" | "companies" | "deals" | "templates" | "history" | "integrations";
+export type NavTab = "dashboard" | "import" | "contacts" | "companies" | "deals" | "templates" | "history" | "integrations";
 
 export interface FieldDefinition {
   key: string;
@@ -84,6 +84,9 @@ export interface PreviewRow {
   suggestions: FieldSuggestion[];
   existing_id: number | null;
   in_file_dup_of: number | null;
+  fuzzy_match_reason?: string | null;
+  fuzzy_match_row?: number | null;
+  fuzzy_existing_id?: number | null;
 }
 
 export interface PreviewSummary {
@@ -91,6 +94,7 @@ export interface PreviewSummary {
   valid_new: number;
   valid_update: number;
   duplicates: number;
+  fuzzy_duplicates?: number;
   skipped: number;
   errors: number;
   ignored: number;
@@ -223,3 +227,75 @@ export interface SampleDataset {
   headers: string[];
   rows: Record<string, unknown>[];
 }
+
+export interface DashboardData {
+  stats: CrmStats;
+  lead_breakdown: Array<{ status: string; count: number }>;
+  top_companies: Array<{
+    id: number;
+    name: string;
+    domain: string;
+    industry: string;
+    contact_count: number;
+    deal_count: number;
+  }>;
+  recent_imports: Array<{
+    id: number;
+    filename: string;
+    entity_type: EntityType;
+    total_rows: number;
+    created_count: number;
+    updated_count: number;
+    skipped_count: number;
+    failed_count: number;
+    status: ImportBatch["status"];
+    created_at: string;
+  }>;
+  import_metrics: {
+    total_processed: number;
+    total_succeeded: number;
+    total_failed: number;
+    success_rate: number;
+    domains_enriched: number;
+    templates_count: number;
+    webhooks_count: number;
+  };
+}
+
+export interface GlobalSearchResponse {
+  contacts: Array<{
+    id: number;
+    first_name: string;
+    last_name: string;
+    email: string;
+    company_name: string;
+    lead_status: string;
+  }>;
+  companies: Array<{ id: number; name: string; domain: string; industry: string }>;
+  deals: Array<{
+    id: number;
+    title: string;
+    company_name: string;
+    value: number;
+    currency: string;
+    stage: string;
+  }>;
+}
+
+export interface ContactDetailResponse {
+  contact: Contact;
+  company: Company | null;
+  deals: Deal[];
+}
+
+export interface CompanyDetailResponse {
+  company: Company;
+  contacts: Contact[];
+  deals: Deal[];
+  deal_totals: CurrencyTotal[];
+}
+
+export type DrawerTarget =
+  | { type: "contact"; id: number }
+  | { type: "company"; id: number }
+  | null;

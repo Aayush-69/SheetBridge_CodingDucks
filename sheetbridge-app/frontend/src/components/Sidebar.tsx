@@ -1,5 +1,6 @@
 import {
   FileSpreadsheet,
+  LayoutDashboard,
   Users,
   Building2,
   Briefcase,
@@ -24,6 +25,7 @@ const ITEMS: Array<{
   icon: typeof FileSpreadsheet;
   countKey?: keyof Pick<CrmStats, "contacts" | "companies" | "deals" | "imports">;
 }> = [
+  { id: "dashboard", label: "Dashboard", section: "workspace", icon: LayoutDashboard },
   { id: "import", label: "Import Wizard", section: "workspace", icon: FileSpreadsheet },
   { id: "contacts", label: "Contacts", section: "crm", icon: Users, countKey: "contacts" },
   { id: "companies", label: "Companies", section: "crm", icon: Building2, countKey: "companies" },

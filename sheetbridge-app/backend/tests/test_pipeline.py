@@ -226,6 +226,27 @@ class TestSheetBridgePipeline(unittest.TestCase):
             self.assertEqual(totals["KWD"], 1500.0)
             self.assertEqual(totals["EUR"], 8400.0)
 
+    def test_fuzzy_duplicate_detection(self) -> None:
+        rows = [
+            {"Full Name": "Priya Sharma", "Email": "priya@meridian.io", "Phone": "+91 9876543210", "Company": "Meridian Design"},
+            {"Full Name": "Priya Sharma", "Email": "priya.sharma@meridian.io", "Phone": "987-654-3210", "Company": "Meridian Design"},
+        ]
+        mapping = auto_map_headers("contacts", list(rows[0].keys()), rows)["mapping"]
+        with get_conn() as conn:
+            preview = preview_import(
+                conn,
+                entity_type="contacts",
+                rows=rows,
+                mapping=mapping,
+                duplicate_policy="update",
+                clean_options=CleanOptions(),
+            )
+            self.assertEqual(preview["summary"]["duplicates"], 0)
+            self.assertEqual(preview["summary"]["fuzzy_duplicates"], 1)
+            second = preview["rows"][1]
+            self.assertEqual(second["fuzzy_match_row"], 1)
+            self.assertIsNotNone(second["fuzzy_match_reason"])
+
     def test_spa_path_traversal_guard(self) -> None:
         app = create_app()
         route = next((r for r in app.routes if getattr(r, "path", "") == "/{full_path:path}"), None)

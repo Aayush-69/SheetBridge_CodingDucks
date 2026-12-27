@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AppMeta, NavTab } from "./types";
+import { Search, Plus } from "lucide-react";
+import type { AppMeta, DrawerTarget, NavTab } from "./types";
 import { api } from "./lib/api";
 import { Sidebar } from "./components/Sidebar";
 import { Modal } from "./components/Modal";
 import { Toast, type ToastItem } from "./components/Toast";
+import { RecordDrawer } from "./components/RecordDrawer";
+import { CommandPalette } from "./components/CommandPalette";
+import { DashboardView } from "./features/dashboard/DashboardView";
 import { ImportWizard } from "./features/importer/ImportWizard";
 import { ContactsView } from "./features/crm/ContactsView";
 import { CompaniesView } from "./features/crm/CompaniesView";
@@ -13,6 +17,10 @@ import { HistoryView } from "./features/history/HistoryView";
 import { IntegrationsView } from "./features/integrations/IntegrationsView";
 
 const HEADER_META: Record<NavTab, { title: string; subtitle: string }> = {
+  dashboard: {
+    title: "Dashboard",
+    subtitle: "Live overview of your CRM records, lead pipeline, and import reliability.",
+  },
   import: {
     title: "Excel to CRM Import Wizard",
     subtitle: "Upload spreadsheets, map columns visually, clean messy data, and sync safely.",
@@ -46,11 +54,24 @@ const HEADER_META: Record<NavTab, { title: string; subtitle: string }> = {
 export default function App() {
   const [meta, setMeta] = useState<AppMeta | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<NavTab>("import");
+  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
   const [toast, setToast] = useState<ToastItem | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [drawerTarget, setDrawerTarget] = useState<DrawerTarget>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const notify = useCallback((text: string, kind: "success" | "error" | "info" = "info") => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -142,12 +163,47 @@ export default function App() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="border-b border-slate-200 bg-white px-7 py-4">
-          <h1 className="text-lg font-bold tracking-tight text-slate-900">{header.title}</h1>
-          <p className="mt-0.5 text-xs text-slate-500">{header.subtitle}</p>
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-7 py-3.5">
+          <div>
+            <h1 className="text-lg font-bold tracking-tight text-slate-900">{header.title}</h1>
+            <p className="mt-0.5 text-xs text-slate-500">{header.subtitle}</p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => setPaletteOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-800"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Quick search...</span>
+              <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                Ctrl K
+              </kbd>
+            </button>
+            <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 md:inline-flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Synced
+            </div>
+            {activeTab !== "import" && (
+              <button
+                onClick={() => setActiveTab("import")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Import
+              </button>
+            )}
+          </div>
         </header>
 
         <main className="flex-1 overflow-y-auto px-7 py-6">
+          {activeTab === "dashboard" && (
+            <DashboardView
+              onNavigate={setActiveTab}
+              onOpenDrawer={setDrawerTarget}
+              notify={notify}
+            />
+          )}
+
           {activeTab === "import" && (
             <ImportWizard
               meta={meta}
@@ -163,6 +219,7 @@ export default function App() {
               onStatsChange={refreshStats}
               notify={notify}
               onGoImport={() => setActiveTab("import")}
+              onOpenDrawer={setDrawerTarget}
             />
           )}
 
@@ -171,6 +228,7 @@ export default function App() {
               onStatsChange={refreshStats}
               notify={notify}
               onGoImport={() => setActiveTab("import")}
+              onOpenDrawer={setDrawerTarget}
             />
           )}
 
@@ -225,6 +283,19 @@ export default function App() {
       </Modal>
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
+
+      <RecordDrawer
+        target={drawerTarget}
+        onClose={() => setDrawerTarget(null)}
+        onOpenTarget={setDrawerTarget}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={setActiveTab}
+        onOpenDrawer={setDrawerTarget}
+      />
     </div>
   );
 }

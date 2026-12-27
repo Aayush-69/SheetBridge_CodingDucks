@@ -3,12 +3,16 @@ import type {
   AutoMapResponse,
   CleanOptions,
   Company,
+  CompanyDetailResponse,
   Contact,
+  ContactDetailResponse,
   CrmStats,
   CurrencyTotal,
+  DashboardData,
   Deal,
   DuplicatePolicy,
   EntityType,
+  GlobalSearchResponse,
   ImportBatch,
   MappingTemplate,
   SampleDataset,
@@ -40,6 +44,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getMeta: () => request<AppMeta>("/meta"),
   getStats: () => request<CrmStats>("/crm/stats"),
+  getDashboard: () => request<DashboardData>("/crm/dashboard"),
+  globalSearch: (q: string) =>
+    request<GlobalSearchResponse>(`/crm/search?q=${encodeURIComponent(q)}`),
+  getContactDetail: (id: number) => request<ContactDetailResponse>(`/crm/contacts/${id}/detail`),
+  getCompanyDetail: (id: number) => request<CompanyDetailResponse>(`/crm/companies/${id}/detail`),
   getSample: (entityType: EntityType) => request<SampleDataset>(`/sample/${entityType}`),
   resetWorkspace: () => request<{ ok: boolean; stats: CrmStats }>("/workspace/reset", { method: "POST" }),
 

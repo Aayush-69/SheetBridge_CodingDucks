@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Download, Pencil, Plus, Search, Trash2, Users } from "lucide-react";
-import type { Contact } from "../../types";
+import type { Contact, DrawerTarget } from "../../types";
 import { api } from "../../lib/api";
 import { exportRecordsToExcel } from "../../lib/spreadsheet";
 import { contactFullName } from "../../lib/format";
@@ -13,6 +13,7 @@ interface Props {
   onStatsChange: () => Promise<void>;
   notify: (text: string, kind?: "success" | "error" | "info") => void;
   onGoImport: () => void;
+  onOpenDrawer: (target: DrawerTarget) => void;
 }
 
 const EMPTY_FORM: Partial<Contact> = {
@@ -37,7 +38,7 @@ function statusTone(st: string) {
   return "slate" as const;
 }
 
-export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport }: Props) {
+export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, onOpenDrawer }: Props) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -189,8 +190,15 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport }
                 {contacts.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3">
-                      <div className="font-semibold text-slate-900">{contactFullName(c)}</div>
-                      {c.job_title && <div className="text-[11px] text-slate-500">{c.job_title}</div>}
+                      <button
+                        onClick={() => onOpenDrawer({ type: "contact", id: c.id })}
+                        className="text-left group"
+                      >
+                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600">
+                          {contactFullName(c)}
+                        </div>
+                        {c.job_title && <div className="text-[11px] text-slate-500">{c.job_title}</div>}
+                      </button>
                     </td>
                     <td className="px-4 py-3 text-slate-700">{c.email}</td>
                     <td className="px-4 py-3 text-slate-600 tabular-nums">{c.phone || "—"}</td>

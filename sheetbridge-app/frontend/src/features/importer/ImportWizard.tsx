@@ -223,6 +223,132 @@ export function ImportWizard({ meta, onStatsChange, onGoToTab, notify }: Props) 
     notify(`Auto-fixed ${fixedCount} email/typo issue${fixedCount === 1 ? "" : "s"}!`, "success");
   };
 
+  const handleBulkTransform = async (command: string) => {
+    if (!sheet) return;
+    const raw = command.trim();
+    const low = raw.toLowerCase();
+
+    const fieldToSource: Record<string, string> = {};
+    Object.entries(mapping).forEach(([src, target]) => {
+      if (target && !fieldToSource[target]) fieldToSource[target] = src;
+    });
+
+    const resolveCol = (name: string): string | null => {
+      const k = name.trim().toLowerCase();
+      const aliasMap: Record<string, string> = {
+        status: entityType === "deals" ? "stage" : "lead_status",
+        stage: entityType === "deals" ? "stage" : "lead_status",
+        email: entityType === "deals" ? "contact_email" : "email",
+        company: "company_name",
+        currency: "currency",
+        city: "city",
+        country: "country",
+        source: "source",
+        owner: "owner",
+        industry: "industry",
+        phone: "phone",
+      };
+      const targetKey = aliasMap[k] || k;
+      if (fieldToSource[targetKey]) return fieldToSource[targetKey];
+      // Direct fallback to matching spreadsheet header
+      const match = sheet.headers.find((h) => h.toLowerCase().includes(k));
+      return match || null;
+    };
+
+    // 1. Remove / ignore error rows
+    if (/^(remove|ignore|exclude|skip)\s+(all\s+)?(error|invalid|bad|broken)\s+rows?/.test(low)) {
+      const errIds = previewRows.filter((p) => p.status === "error").map((p) => p.row_index);
+      if (errIds.length === 0) {
+        notify("No error rows to ignore.", "info");
+        return;
+      }
+      const nextIgnored = Array.from(new Set([...ignoredRows, ...errIds]));
+      setIgnoredRows(nextIgnored);
+      await runValidate(sheet.rows, mapping, duplicatePolicy, cleanOptions, nextIgnored);
+      notify(`Excluded ${errIds.length} error row(s) from import.`, "success");
+      return;
+    }
+
+    // 2. Replace X with Y across all cells
+    const repMatch = raw.match(/^replace\s+(.+?)\s+with\s+(.+)$/i);
+    if (repMatch) {
+      const from = repMatch[1].trim();
+      const to = repMatch[2].trim();
+      let changed = 0;
+      const nextRows = sheet.rows.map((r) => {
+        const copy = { ...r };
+        let touched = false;
+        for (const h of sheet.headers) {
+          const val = String(copy[h] ?? "");
+          if (val.toLowerCase().includes(from.toLowerCase())) {
+            copy[h] = val.replace(new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), to);
+            touched = true;
+          }
+        }
+        if (touched) changed += 1;
+        return copy;
+      });
+      if (changed === 0) {
+        notify(`No cells contained "${from}".`, "info");
+        return;
+      }
+      setSheet({ ...sheet, rows: nextRows });
+      await runValidate(nextRows, mapping, duplicatePolicy, cleanOptions, ignoredRows);
+      notify(`Replaced "${from}" → "${to}" in ${changed} row(s).`, "success");
+      return;
+    }
+
+    // 3. Set all currency to XXX (updates default currency option cleanly even if unmapped)
+    const curMatch = raw.match(/^set\s+(all|empty)\s+currenc(?:y|ies)\s+to\s+([a-z]{3})$/i);
+    if (curMatch) {
+      const code = curMatch[2].toUpperCase();
+      const nextClean = { ...cleanOptions, default_currency: code };
+      setCleanOptions(nextClean);
+      const col = resolveCol("currency");
+      const nextRows = col
+        ? sheet.rows.map((r) => {
+            if (curMatch[1].toLowerCase() === "empty" && String(r[col] ?? "").trim()) return r;
+            return { ...r, [col]: code };
+          })
+        : sheet.rows;
+      setSheet({ ...sheet, rows: nextRows });
+      await runValidate(nextRows, mapping, duplicatePolicy, nextClean, ignoredRows);
+      notify(`Set ${curMatch[1].toLowerCase()} currencies to ${code}.`, "success");
+      return;
+    }
+
+    // 4. Set empty/all <field> to <value>
+    const setMatch = raw.match(/^set\s+(empty|blank|all)\s+([a-z_ ]+?)\s+to\s+(.+)$/i);
+    if (setMatch) {
+      const mode = setMatch[1].toLowerCase();
+      const fieldName = setMatch[2].trim();
+      const value = setMatch[3].trim();
+      const col = resolveCol(fieldName);
+      if (!col) {
+        notify(`Could not find a mapped column for "${fieldName}".`, "error");
+        return;
+      }
+      let changed = 0;
+      const nextRows = sheet.rows.map((r) => {
+        const cur = String(r[col] ?? "").trim();
+        if ((mode === "empty" || mode === "blank") && cur !== "") return r;
+        if (cur === value) return r;
+        changed += 1;
+        return { ...r, [col]: value };
+      });
+      if (changed === 0) {
+        notify(`No matching rows updated for "${fieldName}".`, "info");
+        return;
+      }
+      setSheet({ ...sheet, rows: nextRows });
+      await runValidate(nextRows, mapping, duplicatePolicy, cleanOptions, ignoredRows);
+      notify(`Updated "${col}" to "${value}" across ${changed} row(s).`, "success");
+      return;
+    }
+
+    notify('Try: "Remove error rows", "Set empty status to Qualified", "Set all currency to INR", or "Replace X with Y".', "info");
+  };
+
   const handleSaveTemplate = async (name: string) => {
     try {
       await api.createTemplate({ name, entity_type: entityType, mapping });
@@ -392,6 +518,7 @@ export function ImportWizard({ meta, onStatsChange, onGoToTab, notify }: Props) 
           onEditSourceCell={handleEditSourceCell}
           onToggleIgnoreRow={handleToggleIgnoreRow}
           onAutoFixAll={handleAutoFixAll}
+          onBulkTransform={handleBulkTransform}
           onBack={() => setStep(2)}
           onCommit={handleCommit}
           busy={busy}
