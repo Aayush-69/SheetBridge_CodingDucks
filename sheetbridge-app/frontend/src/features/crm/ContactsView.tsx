@@ -292,6 +292,9 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport }
                   onChange={(e) => setEditing({ ...editing, lead_status: e.target.value })}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
                 >
+                  {editing.lead_status && !leadStatuses.includes(editing.lead_status) && (
+                    <option value={editing.lead_status}>{editing.lead_status}</option>
+                  )}
                   {leadStatuses.map((st) => (
                     <option key={st} value={st}>
                       {st}

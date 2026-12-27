@@ -38,7 +38,7 @@ SYNONYMS: dict[str, dict[str, list[str]]] = {
         "notes": ["notes", "note", "comments", "description", "remarks", "about"],
     },
     "deals": {
-        "title": ["deal", "deal name", "deal title", "opportunity", "opportunity name", "title", "name", "project", "item", "service", "line item", "description"],
+        "title": ["deal", "deal name", "deal title", "opportunity", "opportunity name", "title", "project", "project name", "item", "service", "line item", "description"],
         "company_name": ["company", "company name", "account", "account name", "organization", "client", "client name", "customer"],
         "contact_email": ["contact email", "email", "e-mail", "client email", "primary email", "billing email", "owner email"],
         "value": ["value", "deal value", "amount", "revenue", "price", "total", "budget", "deal amount", "arr", "mrr", "size", "contract value"],
@@ -59,10 +59,17 @@ def _normalize_header(h: str) -> str:
     return h
 
 
-def _score_header(header: str, field_key: str, synonyms: list[str], samples: list[Any]) -> int:
+def _score_header(entity_type: str, header: str, field_key: str, synonyms: list[str], samples: list[Any]) -> int:
     norm = _normalize_header(header)
     if not norm:
         return 0
+
+    if entity_type == "deals" and field_key == "title":
+        # Never mistake a contact's name column or a deal attribute (value/stage/owner/date/id) for the deal title
+        if any(tok in norm for tok in ("full name", "first name", "last name", "contact name", "person name", "client name", "lead name")):
+            return 0
+        if any(tok in norm.split(" ") for tok in ("value", "amount", "price", "revenue", "total", "stage", "owner", "date", "close", "id", "currency")):
+            return 0
 
     best = 0
     for syn in synonyms:
@@ -118,7 +125,7 @@ def auto_map_headers(
         samples = [r.get(h) for r in sample_rows]
         for fd in field_defs:
             fkey = fd["key"]
-            score = _score_header(h, fkey, syn_map.get(fkey, [fkey]), samples)
+            score = _score_header(entity_type, h, fkey, syn_map.get(fkey, [fkey]), samples)
             if score >= 55:
                 candidates.append((score, h, fkey))
 

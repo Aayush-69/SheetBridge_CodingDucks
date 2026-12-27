@@ -449,6 +449,9 @@ export function DealsView({ stages, currencies, onStatsChange, notify, onGoImpor
                   onChange={(e) => setEditing({ ...editing, stage: e.target.value })}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
                 >
+                  {editing.stage && !stages.includes(editing.stage) && (
+                    <option value={editing.stage}>{editing.stage}</option>
+                  )}
                   {stages.map((st) => (
                     <option key={st} value={st}>
                       {st}

@@ -5,30 +5,50 @@ import sqlite3
 from typing import Any
 
 from app.core.db import utc_now
-from app.services.cleaner import clean_domain
+from app.services.cleaner import clean_domain, extract_corporate_domain
 
 
 def _ensure_company(
     conn: sqlite3.Connection,
     company_name: str,
     batch_id: int | None = None,
+    email_hint: str = "",
 ) -> tuple[int | None, str]:
     name = (company_name or "").strip()
     if not name:
         return None, ""
+    inferred_domain = extract_corporate_domain(email_hint)
     existing = conn.execute(
-        "SELECT id, name FROM companies WHERE lower(name) = ?",
+        "SELECT id, name, domain FROM companies WHERE lower(name) = ?",
         (name.lower(),),
     ).fetchone()
     if existing:
+        if inferred_domain and not existing["domain"]:
+            # Only set domain if not already claimed by another company
+            taken = conn.execute(
+                "SELECT id FROM companies WHERE lower(domain) = ? AND id != ?",
+                (inferred_domain, existing["id"]),
+            ).fetchone()
+            if not taken:
+                conn.execute(
+                    "UPDATE companies SET domain = ?, updated_at = ? WHERE id = ?",
+                    (inferred_domain, utc_now(), existing["id"]),
+                )
         return existing["id"], existing["name"]
+    if inferred_domain:
+        taken = conn.execute(
+            "SELECT id FROM companies WHERE lower(domain) = ?",
+            (inferred_domain,),
+        ).fetchone()
+        if taken:
+            inferred_domain = ""
     now = utc_now()
     cur = conn.execute(
         """
-        INSERT INTO companies (name, import_batch_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO companies (name, domain, import_batch_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?)
         """,
-        (name, batch_id, now, now),
+        (name, inferred_domain, batch_id, now, now),
     )
     if batch_id is not None:
         conn.execute(
@@ -73,7 +93,9 @@ def upsert_contact(
     """
     email = (data.get("email") or "").strip().lower()
     existing = conn.execute("SELECT * FROM contacts WHERE lower(email) = ?", (email,)).fetchone()
-    company_id, resolved_company = _ensure_company(conn, data.get("company_name") or "", batch_id=batch_id)
+    company_id, resolved_company = _ensure_company(
+        conn, data.get("company_name") or "", batch_id=batch_id, email_hint=email
+    )
     now = utc_now()
 
     if existing:
@@ -207,7 +229,9 @@ def upsert_deal(
     contact_email = (data.get("contact_email") or "").strip().lower()
     now = utc_now()
 
-    company_id, resolved_company = _ensure_company(conn, company_name, batch_id=batch_id)
+    company_id, resolved_company = _ensure_company(
+        conn, company_name, batch_id=batch_id, email_hint=contact_email
+    )
     contact_id = None
     if contact_email:
         c = conn.execute("SELECT id, company_id, company_name FROM contacts WHERE lower(email) = ?", (contact_email,)).fetchone()

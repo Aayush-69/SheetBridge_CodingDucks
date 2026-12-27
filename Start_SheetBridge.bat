@@ -1,7 +1,16 @@
 @echo off
 title SheetBridge - Excel to CRM Importer
-echo Starting SheetBridge (FastAPI + React + SQLite)...
 cd /d "%~dp0sheetbridge-app\backend"
+
+rem If SheetBridge is already running on port 8000, just open the browser cleanly.
+powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/health' -UseBasicParsing -TimeoutSec 1; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
+if not errorlevel 1 (
+    echo SheetBridge is already running at http://127.0.0.1:8000
+    start "" "http://127.0.0.1:8000"
+    exit /b 0
+)
+
+echo Starting SheetBridge (FastAPI + React + SQLite)...
 
 if not exist "..\frontend\dist\index.html" (
     echo Frontend build not found. Building React app...

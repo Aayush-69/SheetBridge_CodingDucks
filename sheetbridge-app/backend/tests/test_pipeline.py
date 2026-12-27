@@ -15,7 +15,15 @@ from fastapi import HTTPException
 from app.core.db import get_conn, init_db
 from app.main import create_app
 from app.schemas.models import CleanOptions, CommitImportRequest, TemplateCreateRequest
-from app.services.cleaner import clean_date, clean_domain, parse_amount_and_currency, suggest_email_fix
+from app.services.cleaner import (
+    clean_date,
+    clean_domain,
+    extract_corporate_domain,
+    infer_currency_from_header,
+    map_and_clean_row,
+    parse_amount_and_currency,
+    suggest_email_fix,
+)
 from app.services.crm_service import get_crm_stats
 from app.services.import_service import build_error_csv, commit_import, preview_import, rollback_import_batch
 from app.services.mapper import auto_map_headers
@@ -54,6 +62,27 @@ class TestSheetBridgePipeline(unittest.TestCase):
         self.assertRegex(iso, r"^\d{4}-\d{2}-\d{2}$")
         _, bad_err = clean_date("bad-date")
         self.assertIsNotNone(bad_err)
+
+    def test_auto_map_does_not_map_full_name_to_deal_title(self) -> None:
+        headers = ["Full_Name", "Email", "Company_Name", "Deal_Value_INR", "CRM_Stage"]
+        res = auto_map_headers("deals", headers)
+        self.assertEqual(res["mapping"]["Full_Name"], "")
+        self.assertEqual(res["mapping"]["Deal_Value_INR"], "value")
+
+    def test_currency_inferred_from_header_and_domain_from_email(self) -> None:
+        self.assertEqual(infer_currency_from_header("Deal_Value_INR"), "INR")
+        self.assertEqual(infer_currency_from_header("Amount_USD"), "USD")
+        self.assertIsNone(infer_currency_from_header("Amount"))
+        rec, errs, _, _, _ = map_and_clean_row(
+            {"Deal Name": "Pilot", "Deal_Value_INR": "50000"},
+            {"Deal Name": "title", "Deal_Value_INR": "value"},
+            "deals",
+            CleanOptions(),
+        )
+        self.assertEqual(errs, [])
+        self.assertEqual(rec["currency"], "INR")
+        self.assertEqual(extract_corporate_domain("priya@meridian.io"), "meridian.io")
+        self.assertEqual(extract_corporate_domain("manish@gmail.com"), "")
 
     def test_domain_normalization(self) -> None:
         self.assertEqual(clean_domain("https://www.meridian.io/about"), "meridian.io")

@@ -168,6 +168,34 @@ def clean_domain(raw: Any) -> str:
     return host
 
 
+FREE_EMAIL_PROVIDERS = {
+    "gmail.com", "googlemail.com", "yahoo.com", "yahoo.in", "yahoo.co.uk",
+    "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com",
+    "me.com", "aol.com", "protonmail.com", "proton.me", "zoho.com", "mail.com",
+    "yandex.com", "rediffmail.com", "gmial.com", "gmal.com",
+}
+
+
+def extract_corporate_domain(email: str) -> str:
+    s = collapse_ws(email).lower()
+    if not s or "@" not in s or s.count("@") != 1:
+        return ""
+    domain = s.split("@", 1)[1].strip()
+    if not domain or "." not in domain or domain in FREE_EMAIL_PROVIDERS:
+        return ""
+    return domain
+
+
+def infer_currency_from_header(header: str) -> str | None:
+    if not header:
+        return None
+    tokens = re.findall(r"[A-Za-z]+", header.upper())
+    for tok in reversed(tokens):
+        if tok in VALID_CURRENCIES:
+            return tok
+    return None
+
+
 def parse_amount_and_currency(raw: Any, default_currency: str = "USD") -> tuple[float | None, str | None, str | None]:
     """
     Parse messy Excel money cells such as:
@@ -382,9 +410,13 @@ def map_and_clean_row(
         if b != a:
             diffs.append({"field": field, "before": b, "after": a, "reason": reason})
 
+    # Track the source column header for deal value so headers like "Deal_Value_INR" infer currency
+    value_source_header = ""
     for src_col, target_field in mapping.items():
         if not target_field:
             continue
+        if target_field == "value":
+            value_source_header = src_col
         raw_val = raw_row.get(src_col)
         if raw_val is None or (isinstance(raw_val, str) and not raw_val.strip()):
             continue
@@ -509,13 +541,15 @@ def map_and_clean_row(
         else:
             record["value"] = None
 
-        raw_cur = record.get("currency") or detected_currency or options.default_currency
+        header_currency = infer_currency_from_header(value_source_header)
+        raw_cur = record.get("currency") or detected_currency or header_currency or options.default_currency
         cur, cur_err = clean_currency(raw_cur, options.default_currency)
         if cur_err:
             parse_errors.append(cur_err)
-        elif detected_currency and not record.get("currency"):
+        elif (detected_currency or header_currency) and not record.get("currency"):
+            src_reason = "Detected from amount" if detected_currency else f"Detected from '{value_source_header}'"
             notes.append(f"Detected currency {cur}")
-            add_diff("currency", "auto", cur, "Detected from amount")
+            add_diff("currency", "auto", cur, src_reason)
         record["currency"] = cur
 
         if "contact_email" in record:
