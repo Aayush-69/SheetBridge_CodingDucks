@@ -8,6 +8,7 @@ import { Toast, type ToastItem } from "./components/Toast";
 import { RecordDrawer } from "./components/RecordDrawer";
 import { CommandPalette } from "./components/CommandPalette";
 import { DashboardView } from "./features/dashboard/DashboardView";
+import { DuplicatesView } from "./features/duplicates/DuplicatesView";
 import { ImportWizard } from "./features/importer/ImportWizard";
 import { ContactsView } from "./features/crm/ContactsView";
 import { CompaniesView } from "./features/crm/CompaniesView";
@@ -18,12 +19,16 @@ import { IntegrationsView } from "./features/integrations/IntegrationsView";
 
 const HEADER_META: Record<NavTab, { title: string; subtitle: string }> = {
   dashboard: {
-    title: "Dashboard",
-    subtitle: "Live overview of your CRM records, lead pipeline, and import reliability.",
+    title: "Overview",
+    subtitle: "Data health, ROI metrics, import velocity, and pipeline snapshot.",
   },
   import: {
-    title: "Excel to CRM Import Wizard",
-    subtitle: "Upload spreadsheets, map columns visually, clean messy data, and sync safely.",
+    title: "Import Studio",
+    subtitle: "Upload spreadsheets or paste messy sales notes to sync clean records.",
+  },
+  duplicates: {
+    title: "Merge Studio",
+    subtitle: "Compare fuzzy duplicates side-by-side and merge without losing linked deals.",
   },
   contacts: {
     title: "Contacts",
@@ -154,7 +159,7 @@ export default function App() {
   const header = HEADER_META[activeTab];
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50">
+    <div className="flex h-screen overflow-hidden bg-canvas-dots">
       <Sidebar
         activeTab={activeTab}
         onSelect={setActiveTab}
@@ -163,30 +168,28 @@ export default function App() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-7 py-3.5">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200/80 bg-white/85 px-7 py-3 backdrop-blur-md">
           <div>
-            <h1 className="text-lg font-bold tracking-tight text-slate-900">{header.title}</h1>
-            <p className="mt-0.5 text-xs text-slate-500">{header.subtitle}</p>
+            <h1 className="font-display text-[17px] font-bold tracking-tight text-zinc-950">
+              {header.title}
+            </h1>
+            <p className="text-[11.5px] text-zinc-500">{header.subtitle}</p>
           </div>
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => setPaletteOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-800"
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900"
             >
               <Search className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Quick search...</span>
-              <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+              <span className="hidden sm:inline">Search CRM...</span>
+              <kbd className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
                 Ctrl K
               </kbd>
             </button>
-            <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 md:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Synced
-            </div>
             {activeTab !== "import" && (
               <button
                 onClick={() => setActiveTab("import")}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-zinc-800"
               >
                 <Plus className="h-3.5 w-3.5" />
                 New Import
@@ -200,7 +203,16 @@ export default function App() {
             <DashboardView
               onNavigate={setActiveTab}
               onOpenDrawer={setDrawerTarget}
+              onStatsChange={refreshStats}
               notify={notify}
+            />
+          )}
+
+          {activeTab === "duplicates" && (
+            <DuplicatesView
+              onStatsChange={refreshStats}
+              notify={notify}
+              onGoImport={() => setActiveTab("import")}
             />
           )}
 

@@ -325,11 +325,15 @@ def get_crm_stats(conn: sqlite3.Connection) -> dict[str, Any]:
         """
     ).fetchall()
 
+    from app.services.merge_service import find_duplicate_groups
+    dup_total = find_duplicate_groups(conn)["total"]
+
     return {
         "contacts": contacts_count,
         "companies": companies_count,
         "deals": deals_count,
         "imports": imports_count,
+        "duplicates": dup_total,
         "pipeline_by_currency": pipeline_by_currency,
         "deals_by_stage": {r["stage"]: r["count"] for r in stage_rows},
     }

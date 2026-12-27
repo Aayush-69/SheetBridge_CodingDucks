@@ -11,6 +11,7 @@ import type {
   DashboardData,
   Deal,
   DuplicatePolicy,
+  DuplicatesResponse,
   EntityType,
   GlobalSearchResponse,
   ImportBatch,
@@ -50,7 +51,28 @@ export const api = {
   getContactDetail: (id: number) => request<ContactDetailResponse>(`/crm/contacts/${id}/detail`),
   getCompanyDetail: (id: number) => request<CompanyDetailResponse>(`/crm/companies/${id}/detail`),
   getSample: (entityType: EntityType) => request<SampleDataset>(`/sample/${entityType}`),
+  seedShowcase: () => request<{ ok: boolean; stats: CrmStats }>("/workspace/seed-showcase", { method: "POST" }),
   resetWorkspace: () => request<{ ok: boolean; stats: CrmStats }>("/workspace/reset", { method: "POST" }),
+
+  // AI Note Parser
+  parseText: (entity_type: EntityType, text: string) =>
+    request<SampleDataset & { parsed_count: number }>("/imports/parse-text", {
+      method: "POST",
+      body: JSON.stringify({ entity_type, text }),
+    }),
+
+  // Duplicate Merge Studio
+  listDuplicates: () => request<DuplicatesResponse>("/crm/duplicates"),
+  mergeDuplicates: (payload: {
+    entity_type: "contacts" | "companies";
+    primary_id: number;
+    secondary_id: number;
+    field_values: Record<string, unknown>;
+  }) =>
+    request<{ merged: Record<string, unknown>; removed_id: number; deals_moved?: number; contacts_moved?: number; stats: CrmStats }>(
+      "/crm/duplicates/merge",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
 
   // Importer
   autoMap: (entity_type: EntityType, headers: string[], sample_rows: Record<string, unknown>[]) =>

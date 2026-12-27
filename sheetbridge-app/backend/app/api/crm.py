@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 
 from app.core.db import get_conn, utc_now
 from app.schemas.models import (
@@ -15,9 +16,17 @@ from app.schemas.models import (
 )
 from app.services.cleaner import clean_date, clean_domain, clean_email, clean_phone, clean_currency
 from app.services.crm_service import _ensure_company, get_crm_stats, upsert_company, upsert_contact, upsert_deal
+from app.services.merge_service import find_duplicate_groups, merge_companies, merge_contacts
 from app.services.validator import is_valid_email
 
 router = APIRouter(prefix="/api/crm", tags=["crm"])
+
+
+class MergeRequest(BaseModel):
+    entity_type: str
+    primary_id: int
+    secondary_id: int
+    field_values: dict
 
 
 @router.get("/stats")
@@ -90,12 +99,52 @@ def dashboard():
 
         templates_count = conn.execute("SELECT COUNT(*) AS cnt FROM mapping_templates").fetchone()["cnt"]
         webhooks_count = conn.execute("SELECT COUNT(*) AS cnt FROM webhook_configs").fetchone()["cnt"]
+        dups = find_duplicate_groups(conn)
+
+        # Business impact / ROI estimate (2.5 min saved per synced row vs manual CRM copy-paste)
+        hours_saved = round((succeeded * 2.5) / 60, 1)
+        errors_prevented = int(totals_row["total_failed"] or 0) + int(
+            conn.execute("SELECT COALESCE(SUM(skipped_count), 0) FROM import_batches WHERE status != 'rolled_back'").fetchone()[0]
+        )
+
+        # Velocity series (chronological last 8 batches)
+        velocity = [
+            {"batch": f"#{r['id']}", "rows": r["created_count"] + r["updated_count"], "failed": r["failed_count"]}
+            for r in reversed(
+                conn.execute(
+                    "SELECT id, created_count, updated_count, failed_count FROM import_batches ORDER BY id DESC LIMIT 8"
+                ).fetchall()
+            )
+        ]
+
+        # Overall data health score (0-100)
+        completeness_penalty = 0
+        if base_stats["contacts"] > 0:
+            missing_phone = conn.execute("SELECT COUNT(*) FROM contacts WHERE phone = '' OR phone IS NULL").fetchone()[0]
+            completeness_penalty = round((missing_phone / base_stats["contacts"]) * 18)
+        dup_penalty = min(20, dups["total"] * 4)
+        health_score = max(45, min(100, 100 - dup_penalty - completeness_penalty))
+
+        # Deal stage funnel
+        stage_order = ["New", "Contacted", "Qualified", "Proposal", "Negotiation", "Won", "Lost"]
+        stage_funnel = [
+            {"stage": s, "count": base_stats["deals_by_stage"].get(s, 0)}
+            for s in stage_order
+        ]
 
         return {
             "stats": base_stats,
             "lead_breakdown": lead_breakdown,
             "top_companies": top_companies,
             "recent_imports": recent_imports,
+            "stage_funnel": stage_funnel,
+            "duplicate_count": dups["total"],
+            "health_score": health_score,
+            "roi": {
+                "hours_saved": hours_saved,
+                "errors_prevented": errors_prevented,
+                "velocity": velocity,
+            },
             "import_metrics": {
                 "total_processed": processed,
                 "total_succeeded": succeeded,
@@ -106,6 +155,40 @@ def dashboard():
                 "webhooks_count": webhooks_count,
             },
         }
+
+
+@router.get("/duplicates")
+def list_duplicates():
+    with get_conn() as conn:
+        return find_duplicate_groups(conn)
+
+
+@router.post("/duplicates/merge")
+def merge_duplicate_records(payload: MergeRequest):
+    with get_conn() as conn:
+        try:
+            if payload.entity_type == "contacts":
+                res = merge_contacts(
+                    conn,
+                    primary_id=payload.primary_id,
+                    secondary_id=payload.secondary_id,
+                    field_values=payload.field_values,
+                )
+            elif payload.entity_type == "companies":
+                res = merge_companies(
+                    conn,
+                    primary_id=payload.primary_id,
+                    secondary_id=payload.secondary_id,
+                    field_values=payload.field_values,
+                )
+            else:
+                raise HTTPException(status_code=400, detail="Merge supported for contacts and companies only.")
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        res["stats"] = get_crm_stats(conn)
+        return res
 
 
 @router.get("/search")

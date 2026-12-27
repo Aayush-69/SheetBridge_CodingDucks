@@ -29,16 +29,16 @@ export function Modal({ open, title, subtitle, onClose, children, maxWidthClass 
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`flex max-h-[90vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl`}>
-        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
+      <div className={`flex max-h-[90vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-xl`}>
+        <div className="flex items-start justify-between border-b border-zinc-100 px-6 py-4">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-            {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+            <h3 className="text-base font-semibold text-zinc-950">{title}</h3>
+            {subtitle && <p className="mt-0.5 text-xs text-zinc-500">{subtitle}</p>}
           </div>
           <button
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-slate-100 hover:text-zinc-800"
           >
             <X className="h-4 w-4" />
           </button>

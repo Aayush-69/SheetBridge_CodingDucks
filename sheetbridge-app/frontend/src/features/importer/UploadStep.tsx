@@ -8,8 +8,7 @@ import {
   FileSpreadsheet,
   ArrowRight,
   Download,
-  ChevronDown,
-  ChevronUp,
+  MessageSquareText,
 } from "lucide-react";
 import type { EntityType, ParsedSheetData } from "../../types";
 import { api } from "../../lib/api";
@@ -31,25 +30,39 @@ interface Props {
 }
 
 const ENTITY_CARDS: Array<{ id: EntityType; title: string; desc: string; icon: typeof Users }> = [
-  { id: "contacts", title: "Contacts / Leads", desc: "Names, emails, phones, titles & linked companies", icon: Users },
-  { id: "companies", title: "Companies", desc: "Accounts, domains, industries, sizes & locations", icon: Building2 },
-  { id: "deals", title: "Deals / Pipeline", desc: "Opportunities, amounts, currencies, stages & close dates", icon: Briefcase },
+  { id: "contacts", title: "Contacts", desc: "Leads, emails, phones & linked accounts", icon: Users },
+  { id: "companies", title: "Companies", desc: "Domains, industries, sizes & locations", icon: Building2 },
+  { id: "deals", title: "Deals", desc: "Amounts, currencies, stages & close dates", icon: Briefcase },
 ];
+
+const SAMPLE_NOTES: Record<EntityType, string> = {
+  contacts: `Met Neha Kulkarni, VP Product at Prism Labs, neha@prismlabs.io, phone +91 9820112233, very interested (qualified)
+
+New lead: Marcus Lee from HarborTech, marcus@harbortech.co, 415-555-0192, Director of Ops, contacted
+
+Elena Rostova | elena@kestrel.ai | Head of Data at Kestrel Analytics | +44 20 7946 0958 | hot`,
+  companies: `Prism Labs — https://www.prismlabs.io — contact@prismlabs.io — +91 9820112233
+
+HarborTech Inc — harbortech.co — sales@harbortech.co`,
+  deals: `Deal with Prism Labs for Annual CRM Sync ₹4,50,000, email neha@prismlabs.io, stage proposal
+
+HarborTech pilot for Ops Automation $14,500, marcus@harbortech.co, qualified`,
+};
 
 export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, onError, busy }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [mode, setMode] = useState<"file" | "text">("file");
   const [dragging, setDragging] = useState(false);
   const [workbook, setWorkbook] = useState<LoadedWorkbook | null>(null);
   const [selectedSheet, setSelectedSheet] = useState("");
   const [headerRow, setHeaderRow] = useState<number | undefined>(undefined);
   const [previewData, setPreviewData] = useState<SheetParseResult | null>(null);
   const [parsing, setParsing] = useState(false);
-  const [showGuide, setShowGuide] = useState(false);
+  const [notesText, setNotesText] = useState("");
 
   const handleSelectEntity = (next: EntityType) => {
     if (next === entityType) return;
     onChangeEntity(next);
-    // Reset stale upload preview when changing destination entity
     if (previewData) {
       setWorkbook(null);
       setSelectedSheet("");
@@ -63,6 +76,28 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
       await exportRecordsToExcel(ds.filename, ds.sheet_name || "Sheet1", ds.rows);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not generate sample .xlsx");
+    }
+  };
+
+  const handleParseNotes = async () => {
+    if (!notesText.trim()) return;
+    setParsing(true);
+    try {
+      const parsed = await api.parseText(entityType, notesText.trim());
+      if (!parsed.rows.length) {
+        onError("Could not extract any records from that text.");
+        return;
+      }
+      onReady({
+        filename: parsed.filename,
+        sheetName: parsed.sheet_name,
+        headers: parsed.headers,
+        rows: parsed.rows,
+      });
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Note parsing failed");
+    } finally {
+      setParsing(false);
     }
   };
 
@@ -120,45 +155,35 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
   };
 
   return (
-    <div className="space-y-6">
-      {/* Compact Collapsible 60-Second Guided Demo Banner */}
-      <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-indigo-900">
-            <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-            <span>Quick 60-second walkthrough</span>
-          </div>
-          <button
-            onClick={() => setShowGuide((v) => !v)}
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-700 hover:text-indigo-900"
-          >
-            {showGuide ? "Hide steps" : "Show steps"}
-            {showGuide ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-        {showGuide && (
-          <ol className="mt-2.5 grid gap-2 text-[11.5px] text-indigo-900/80 sm:grid-cols-4">
-            <li className="rounded-lg bg-white/80 px-3 py-2 border border-indigo-100">
-              <strong className="text-indigo-700">1. Load:</strong> Click &ldquo;Try Sample Messy File&rdquo; or drop your own `.xlsx`.
-            </li>
-            <li className="rounded-lg bg-white/80 px-3 py-2 border border-indigo-100">
-              <strong className="text-indigo-700">2. Map:</strong> Review auto-matched columns &amp; save as a reusable template.
-            </li>
-            <li className="rounded-lg bg-white/80 px-3 py-2 border border-indigo-100">
-              <strong className="text-indigo-700">3. Auto-Fix:</strong> Check the Quality Score, inspect diffs, and click Auto-Fix.
-            </li>
-            <li className="rounded-lg bg-white/80 px-3 py-2 border border-indigo-100">
-              <strong className="text-indigo-700">4. Sync:</strong> Import to CRM, drag deals on Kanban, or roll back anytime.
-            </li>
-          </ol>
-        )}
-      </div>
-
+    <div className="space-y-6 animate-view-in">
       {/* Entity Picker */}
       <div>
-        <label className="mb-2.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
-          1. Where are you importing data?
-        </label>
+        <div className="mb-2.5 flex items-center justify-between">
+          <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-500">
+            1. Destination Object
+          </label>
+          <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 shadow-2xs">
+            <button
+              onClick={() => setMode("file")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[11.5px] font-semibold transition-all ${
+                mode === "file" ? "bg-zinc-950 text-white" : "text-zinc-500 hover:text-zinc-900"
+              }`}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Excel / CSV
+            </button>
+            <button
+              onClick={() => setMode("text")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[11.5px] font-semibold transition-all ${
+                mode === "text" ? "bg-zinc-950 text-white" : "text-zinc-500 hover:text-zinc-900"
+              }`}
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />
+              Paste Messy Notes
+            </button>
+          </div>
+        </div>
+
         <div className="grid gap-3 md:grid-cols-3">
           {ENTITY_CARDS.map(({ id, title, desc, icon: Icon }) => {
             const active = entityType === id;
@@ -166,22 +191,22 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
               <button
                 key={id}
                 onClick={() => handleSelectEntity(id)}
-                className={`flex items-start gap-3 rounded-xl border p-4 text-left transition-all ${
+                className={`surface-card flex items-start gap-3 rounded-xl p-4 text-left transition-all ${
                   active
-                    ? "border-indigo-600 bg-indigo-50/60 ring-1 ring-indigo-600"
-                    : "border-slate-200 bg-white hover:border-slate-300"
+                    ? "border-zinc-950 ring-1 ring-zinc-950"
+                    : "hover:border-zinc-300"
                 }`}
               >
                 <div
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                    active ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-600"
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    active ? "bg-zinc-950 text-white" : "bg-zinc-100 text-zinc-600"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
                 </div>
                 <div>
-                  <div className="text-sm font-semibold text-slate-900">{title}</div>
-                  <div className="mt-0.5 text-xs text-slate-500">{desc}</div>
+                  <div className="text-sm font-bold text-zinc-950">{title}</div>
+                  <div className="mt-0.5 text-xs text-zinc-500">{desc}</div>
                 </div>
               </button>
             );
@@ -189,98 +214,142 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
         </div>
       </div>
 
-      {/* Dropzone */}
-      <div>
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            2. Upload Excel or CSV file
-          </label>
-          <div className="flex items-center gap-2">
+      {/* Mode A: Paste Messy Unstructured Text / WhatsApp / Email Signatures */}
+      {mode === "text" ? (
+        <div className="surface-card rounded-2xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-zinc-950">AI Notes → Structured CRM Rows</h3>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Paste WhatsApp leads, email signatures, or messy meeting notes. SheetBridge extracts names, emails, phones, companies, amounts &amp; stages automatically.
+              </p>
+            </div>
             <button
-              onClick={handleDownloadSample}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+              onClick={() => setNotesText(SAMPLE_NOTES[entityType])}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
             >
-              <Download className="h-3.5 w-3.5" />
-              Download Sample .xlsx
+              <Sparkles className="h-3.5 w-3.5 text-rose-600" />
+              Fill Sample Notes
             </button>
+          </div>
+
+          <textarea
+            rows={7}
+            value={notesText}
+            onChange={(e) => setNotesText(e.target.value)}
+            placeholder={SAMPLE_NOTES[entityType]}
+            className="w-full rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 font-mono text-xs leading-relaxed text-zinc-900 placeholder-zinc-400 outline-none focus:border-zinc-950 focus:bg-white"
+          />
+
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-zinc-400">
+              Separate multiple leads with blank lines, semicolons, or new lines.
+            </span>
             <button
-              onClick={() => onLoadSample(entityType)}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 disabled:opacity-50"
+              onClick={handleParseNotes}
+              disabled={parsing || busy || !notesText.trim()}
+              className="inline-flex items-center gap-2 rounded-xl bg-zinc-950 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 disabled:opacity-40"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              Try Sample Messy File
+              <Sparkles className="h-3.5 w-3.5 text-rose-400" />
+              {parsing ? "Extracting..." : "Extract & Map Rows"}
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
-
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".xlsx,.xls,.csv"
-          className="hidden"
-          onChange={(e) => {
-            handleFile(e.target.files?.[0]);
-            e.target.value = "";
-          }}
-        />
-
-        <div
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            handleFile(e.dataTransfer.files?.[0]);
-          }}
-          className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-colors ${
-            dragging
-              ? "border-indigo-500 bg-indigo-50"
-              : "border-slate-300 bg-white hover:border-indigo-400 hover:bg-slate-50/70"
-          }`}
-        >
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-            <UploadCloud className="h-6 w-6" />
+      ) : (
+        /* Mode B: File Upload Dropzone */
+        <div>
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-500">
+              2. Upload Spreadsheet
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleDownloadSample}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Sample .xlsx
+              </button>
+              <button
+                onClick={() => onLoadSample(entityType)}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-rose-400" />
+                Try Sample Messy File
+              </button>
+            </div>
           </div>
-          <p className="text-sm font-semibold text-slate-900">
-            {parsing ? "Reading spreadsheet..." : "Drop your Excel or CSV file here, or click to browse"}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Supports <span className="font-medium">.xlsx</span>, <span className="font-medium">.xls</span>, and{" "}
-            <span className="font-medium">.csv</span> · Handles multiple sheets, currencies, commas &amp; Excel dates
-          </p>
-        </div>
-      </div>
 
-      {/* Sheet Picker & Quick Preview */}
-      {previewData && workbook && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={(e) => {
+              handleFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+
+          <div
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              handleFile(e.dataTransfer.files?.[0]);
+            }}
+            className={`surface-card flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-14 text-center transition-all ${
+              dragging
+                ? "border-zinc-950 bg-zinc-100"
+                : "border-zinc-300 hover:border-zinc-500"
+            }`}
+          >
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-950 text-white shadow-sm">
+              <UploadCloud className="h-5 w-5" />
+            </div>
+            <p className="font-display text-sm font-bold text-zinc-950">
+              {parsing ? "Reading workbook..." : "Drop Excel or CSV here, or click to browse"}
+            </p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Supports <span className="font-mono">.xlsx</span>, <span className="font-mono">.xls</span>,{" "}
+              <span className="font-mono">.csv</span> · Multi-sheet picker · Header row detection · Currencies &amp; Excel dates
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Workbook Preview */}
+      {mode === "file" && previewData && workbook && (
+        <div className="surface-card rounded-2xl p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 pb-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
                 <FileSpreadsheet className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-sm font-semibold text-slate-900">{previewData.filename}</div>
-                <div className="text-xs text-slate-500 tabular-nums">
-                  {previewData.rows.length} row(s) · {previewData.headers.length} column(s) detected
+                <div className="text-sm font-bold text-zinc-950">{previewData.filename}</div>
+                <div className="font-mono text-[11px] text-zinc-500">
+                  {previewData.rows.length} rows · {previewData.headers.length} columns
                 </div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
               {workbook.sheetNames.length > 1 && (
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                <label className="flex items-center gap-2 text-xs font-medium text-zinc-600">
                   Sheet:
                   <select
                     value={selectedSheet}
                     onChange={(e) => handleSheetChange(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-900 outline-none focus:border-zinc-950"
                   >
                     {workbook.sheetNames.map((sn) => (
                       <option key={sn} value={sn}>
@@ -292,12 +361,12 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
               )}
 
               {previewData.previewMatrix.length > 1 && (
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                <label className="flex items-center gap-2 text-xs font-medium text-zinc-600">
                   Header Row:
                   <select
                     value={headerRow ?? previewData.headerRowIndex}
                     onChange={(e) => handleHeaderRowChange(Number(e.target.value))}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-900 outline-none focus:border-zinc-950"
                   >
                     {previewData.previewMatrix.slice(0, 5).map((_, idx) => (
                       <option key={idx} value={idx}>
@@ -311,9 +380,9 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
               <button
                 onClick={() => onReady(previewData)}
                 disabled={previewData.rows.length === 0 || busy}
-                className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 disabled:opacity-50"
               >
-                Continue to Column Mapping
+                Continue to Mapping
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -321,12 +390,9 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
 
           {previewData.rows.length > 0 ? (
             <div className="mt-4 overflow-x-auto">
-              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Preview (first {Math.min(4, previewData.rows.length)} rows)
-              </div>
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                  <tr className="border-b border-zinc-200 bg-zinc-50 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">
                     {previewData.headers.slice(0, 8).map((h) => (
                       <th key={h} className="whitespace-nowrap px-3 py-2">
                         {h}
@@ -334,26 +400,21 @@ export function UploadStep({ entityType, onChangeEntity, onReady, onLoadSample, 
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-zinc-100">
                   {previewData.rows.slice(0, 4).map((r, i) => (
                     <tr key={i}>
                       {previewData.headers.slice(0, 8).map((h) => (
-                        <td key={h} className="max-w-[180px] truncate px-3 py-2 text-slate-700">
-                          {String(r[h] ?? "") || <span className="text-slate-300">—</span>}
+                        <td key={h} className="max-w-[180px] truncate px-3 py-2 text-zinc-700">
+                          {String(r[h] ?? "") || <span className="text-zinc-300">—</span>}
                         </td>
                       ))}
                     </tr>
                   ))}
                 </tbody>
               </table>
-              {previewData.headers.length > 8 && (
-                <p className="mt-2 text-[11px] text-slate-400">
-                  + {previewData.headers.length - 8} more column(s) will be shown in mapping.
-                </p>
-              )}
             </div>
           ) : (
-            <p className="mt-4 text-xs text-amber-700">This sheet appears to be empty. Choose another sheet or file.</p>
+            <p className="mt-4 text-xs text-amber-700">This sheet is empty.</p>
           )}
         </div>
       )}

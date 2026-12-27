@@ -4,6 +4,7 @@ import type { Contact, DrawerTarget } from "../../types";
 import { api } from "../../lib/api";
 import { exportRecordsToExcel } from "../../lib/spreadsheet";
 import { contactFullName } from "../../lib/format";
+import { Avatar } from "../../components/Avatar";
 import { Badge } from "../../components/Badge";
 import { EmptyState } from "../../components/EmptyState";
 import { Modal } from "../../components/Modal";
@@ -119,27 +120,27 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, 
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-zinc-400" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search name, email, company..."
-            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-indigo-500"
+            className="w-full rounded-lg border border-zinc-200/80 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-zinc-900"
           />
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={handleExport}
             disabled={contacts.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             Export
           </button>
           <button
             onClick={() => setEditing({ ...EMPTY_FORM })}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Contact
@@ -148,7 +149,7 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, 
       </div>
 
       {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-400">
+        <div className="rounded-xl border border-zinc-200/80 bg-white p-10 text-center text-xs text-zinc-400">
           Loading contacts...
         </div>
       ) : contacts.length === 0 ? (
@@ -164,7 +165,7 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, 
             !query && (
               <button
                 onClick={onGoImport}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                className="rounded-lg bg-zinc-950 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
               >
                 Import Excel / CSV
               </button>
@@ -172,11 +173,11 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, 
           }
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[780px] border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-zinc-200/80 bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                   <th className="px-5 py-3">Name</th>
                   <th className="px-4 py-3">Email</th>
                   <th className="px-4 py-3">Phone</th>
@@ -188,39 +189,42 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, 
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {contacts.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/70">
+                  <tr key={c.id} className="hover:bg-zinc-50/70">
                     <td className="px-5 py-3">
                       <button
                         onClick={() => onOpenDrawer({ type: "contact", id: c.id })}
-                        className="text-left group"
+                        className="flex items-center gap-2.5 text-left group"
                       >
-                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600">
-                          {contactFullName(c)}
+                        <Avatar name={contactFullName(c)} size="sm" />
+                        <div>
+                          <div className="font-semibold text-zinc-900 group-hover:text-rose-600 transition-colors">
+                            {contactFullName(c)}
+                          </div>
+                          {c.job_title && <div className="text-[11px] text-zinc-500">{c.job_title}</div>}
                         </div>
-                        {c.job_title && <div className="text-[11px] text-slate-500">{c.job_title}</div>}
                       </button>
                     </td>
-                    <td className="px-4 py-3 text-slate-700">{c.email}</td>
-                    <td className="px-4 py-3 text-slate-600 tabular-nums">{c.phone || "—"}</td>
-                    <td className="px-4 py-3 text-slate-700">{c.company_name || "—"}</td>
+                    <td className="px-4 py-3 text-zinc-800">{c.email}</td>
+                    <td className="px-4 py-3 text-zinc-600 tabular-nums">{c.phone || "—"}</td>
+                    <td className="px-4 py-3 text-zinc-800">{c.company_name || "—"}</td>
                     <td className="px-4 py-3">
                       <Badge tone={statusTone(c.lead_status)}>{c.lead_status || "New"}</Badge>
                     </td>
-                    <td className="px-4 py-3 text-slate-500">
+                    <td className="px-4 py-3 text-zinc-500">
                       {[c.city, c.country].filter(Boolean).join(", ") || "—"}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
                         <button
                           onClick={() => setEditing({ ...c })}
-                          className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          className="rounded-md p-1.5 text-zinc-400 hover:bg-slate-100 hover:text-zinc-800"
                           title="Edit"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                         <button
                           onClick={() => handleDelete(c)}
-                          className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          className="rounded-md p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
                           title="Delete"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -244,61 +248,61 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, 
           <form onSubmit={handleSave} className="space-y-4 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <label>
-                <span className="mb-1 block font-medium text-slate-600">First Name</span>
+                <span className="mb-1 block font-medium text-zinc-600">First Name</span>
                 <input
                   value={editing.first_name || ""}
                   onChange={(e) => setEditing({ ...editing, first_name: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label>
-                <span className="mb-1 block font-medium text-slate-600">Last Name</span>
+                <span className="mb-1 block font-medium text-zinc-600">Last Name</span>
                 <input
                   value={editing.last_name || ""}
                   onChange={(e) => setEditing({ ...editing, last_name: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label className="col-span-2">
-                <span className="mb-1 block font-medium text-slate-600">Email *</span>
+                <span className="mb-1 block font-medium text-zinc-600">Email *</span>
                 <input
                   required
                   type="email"
                   value={editing.email || ""}
                   onChange={(e) => setEditing({ ...editing, email: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label>
-                <span className="mb-1 block font-medium text-slate-600">Phone</span>
+                <span className="mb-1 block font-medium text-zinc-600">Phone</span>
                 <input
                   value={editing.phone || ""}
                   onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label>
-                <span className="mb-1 block font-medium text-slate-600">Job Title</span>
+                <span className="mb-1 block font-medium text-zinc-600">Job Title</span>
                 <input
                   value={editing.job_title || ""}
                   onChange={(e) => setEditing({ ...editing, job_title: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label>
-                <span className="mb-1 block font-medium text-slate-600">Company</span>
+                <span className="mb-1 block font-medium text-zinc-600">Company</span>
                 <input
                   value={editing.company_name || ""}
                   onChange={(e) => setEditing({ ...editing, company_name: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label>
-                <span className="mb-1 block font-medium text-slate-600">Lead Status</span>
+                <span className="mb-1 block font-medium text-zinc-600">Lead Status</span>
                 <select
                   value={editing.lead_status || "New"}
                   onChange={(e) => setEditing({ ...editing, lead_status: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 >
                   {editing.lead_status && !leadStatuses.includes(editing.lead_status) && (
                     <option value={editing.lead_status}>{editing.lead_status}</option>
@@ -311,37 +315,37 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, 
                 </select>
               </label>
               <label>
-                <span className="mb-1 block font-medium text-slate-600">City</span>
+                <span className="mb-1 block font-medium text-zinc-600">City</span>
                 <input
                   value={editing.city || ""}
                   onChange={(e) => setEditing({ ...editing, city: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label>
-                <span className="mb-1 block font-medium text-slate-600">Country</span>
+                <span className="mb-1 block font-medium text-zinc-600">Country</span>
                 <input
                   value={editing.country || ""}
                   onChange={(e) => setEditing({ ...editing, country: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label className="col-span-2">
-                <span className="mb-1 block font-medium text-slate-600">Lead Source</span>
+                <span className="mb-1 block font-medium text-zinc-600">Lead Source</span>
                 <input
                   value={editing.source || ""}
                   onChange={(e) => setEditing({ ...editing, source: e.target.value })}
                   placeholder="Excel import, Website, Referral..."
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
               <label className="col-span-2">
-                <span className="mb-1 block font-medium text-slate-600">Notes</span>
+                <span className="mb-1 block font-medium text-zinc-600">Notes</span>
                 <textarea
                   rows={2}
                   value={editing.notes || ""}
                   onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-zinc-200/80 px-3 py-2 outline-none focus:border-zinc-900"
                 />
               </label>
             </div>
@@ -349,14 +353,14 @@ export function ContactsView({ leadStatuses, onStatsChange, notify, onGoImport, 
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="rounded-lg border border-slate-200 px-4 py-2 font-medium text-slate-600 hover:bg-slate-50"
+                className="rounded-lg border border-zinc-200/80 px-4 py-2 font-medium text-zinc-600 hover:bg-zinc-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                className="rounded-lg bg-zinc-950 px-4 py-2 font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save Contact"}
               </button>

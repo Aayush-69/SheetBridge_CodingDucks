@@ -247,6 +247,60 @@ class TestSheetBridgePipeline(unittest.TestCase):
             self.assertEqual(second["fuzzy_match_row"], 1)
             self.assertIsNotNone(second["fuzzy_match_reason"])
 
+    def test_note_parser_extracts_leads_and_ignores_phone_as_amount(self) -> None:
+        from app.services.note_parser import parse_unstructured_notes
+
+        text = (
+            "Met Neha Kulkarni, VP Product at Prism Labs, neha@prismlabs.io, phone +91 9820112233, qualified\n\n"
+            "New lead Rahul Verma, rahul@acme.com, phone 9876543210, stage qualified"
+        )
+        res = parse_unstructured_notes("contacts", text)
+        self.assertEqual(res["parsed_count"], 2)
+        self.assertEqual(res["rows"][0]["Email"], "neha@prismlabs.io")
+        self.assertEqual(res["rows"][0]["Company"], "Prism Labs")
+        self.assertEqual(res["rows"][1]["Phone"], "987-654-3210")
+
+        # Verify phone number is NOT parsed as a deal amount
+        deal_res = parse_unstructured_notes("deals", "Deal with Prism Labs for CRM Sync ₹4,50,000, phone 9876543210, proposal")
+        self.assertEqual(deal_res["rows"][0]["Currency"], "INR")
+        self.assertEqual(deal_res["rows"][0]["Deal Value"], "450,000")
+
+    def test_duplicate_merge_transfers_linked_deals(self) -> None:
+        from app.services.crm_service import upsert_contact, upsert_deal
+        from app.services.merge_service import find_duplicate_groups, merge_contacts
+
+        with get_conn() as conn:
+            _, id_a = upsert_contact(conn, {"first_name": "Priya", "last_name": "Sharma", "email": "priya@meridian.io", "phone": "987-654-3210", "company_name": "Meridian Design Co"})
+            _, id_b = upsert_contact(conn, {"first_name": "Priya", "last_name": "Sharma", "email": "priya.sharma@meridian.io", "phone": "+91 9876543210", "company_name": "Meridian Design Co", "job_title": "VP Design"})
+            _, deal_id = upsert_deal(conn, {"title": "Redesign", "company_name": "Meridian Design Co", "contact_email": "priya.sharma@meridian.io", "value": 5000, "currency": "USD"})
+
+            dups = find_duplicate_groups(conn)
+            self.assertEqual(len(dups["contacts"]), 1)
+
+            res = merge_contacts(
+                conn,
+                primary_id=id_a,
+                secondary_id=id_b,
+                field_values={
+                    "first_name": "Priya",
+                    "last_name": "Sharma",
+                    "email": "priya@meridian.io",
+                    "phone": "+91 9876543210",
+                    "job_title": "VP Design",
+                    "company_name": "Meridian Design Co",
+                    "lead_status": "Qualified",
+                    "source": "",
+                    "city": "",
+                    "country": "",
+                    "notes": "",
+                },
+            )
+            self.assertEqual(res["deals_moved"], 1)
+            deal = conn.execute("SELECT contact_id, contact_email FROM deals WHERE id = ?", (deal_id,)).fetchone()
+            self.assertEqual(deal["contact_id"], id_a)
+            self.assertEqual(deal["contact_email"], "priya@meridian.io")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0], 1)
+
     def test_spa_path_traversal_guard(self) -> None:
         app = create_app()
         route = next((r for r in app.routes if getattr(r, "path", "") == "/{full_path:path}"), None)

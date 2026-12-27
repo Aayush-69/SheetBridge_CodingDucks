@@ -87,27 +87,27 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3.5">
-          <Search className="h-4 w-4 text-slate-400" />
+      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xl">
+        <div className="flex items-center gap-3 border-b border-zinc-100 px-4 py-3.5">
+          <Search className="h-4 w-4 text-zinc-400" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search contacts, companies, deals, or jump to a view..."
-            className="flex-1 bg-transparent text-sm text-slate-900 placeholder-slate-400 outline-none"
+            className="flex-1 bg-transparent text-sm text-zinc-950 placeholder-slate-400 outline-none"
           />
-          <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+          <kbd className="rounded border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-400">
             ESC
           </kbd>
         </div>
 
         <div className="max-h-[420px] overflow-y-auto p-2 text-xs">
-          {searching && <div className="px-3 py-2 text-slate-400">Searching CRM...</div>}
+          {searching && <div className="px-3 py-2 text-zinc-400">Searching CRM...</div>}
 
           {results.companies.length > 0 && (
             <div className="mb-2">
-              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                 Companies
               </div>
               {results.companies.map((co) => (
@@ -117,13 +117,13 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
                     onOpenDrawer({ type: "company", id: co.id });
                     onClose();
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-indigo-50"
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
                 >
                   <span className="flex items-center gap-2.5">
                     <Building2 className="h-3.5 w-3.5 text-emerald-600" />
-                    <span className="font-semibold text-slate-900">{co.name}</span>
+                    <span className="font-semibold text-zinc-950">{co.name}</span>
                   </span>
-                  <span className="text-[11px] text-slate-400">{co.domain || co.industry}</span>
+                  <span className="text-[11px] text-zinc-400">{co.domain || co.industry}</span>
                 </button>
               ))}
             </div>
@@ -131,7 +131,7 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
 
           {results.contacts.length > 0 && (
             <div className="mb-2">
-              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                 Contacts
               </div>
               {results.contacts.map((ct) => (
@@ -141,13 +141,13 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
                     onOpenDrawer({ type: "contact", id: ct.id });
                     onClose();
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-indigo-50"
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Users className="h-3.5 w-3.5 text-indigo-600" />
-                    <span className="font-semibold text-slate-900">{contactFullName(ct)}</span>
+                    <Users className="h-3.5 w-3.5 text-zinc-900" />
+                    <span className="font-semibold text-zinc-950">{contactFullName(ct)}</span>
                   </span>
-                  <span className="text-[11px] text-slate-400">{ct.email}</span>
+                  <span className="text-[11px] text-zinc-400">{ct.email}</span>
                 </button>
               ))}
             </div>
@@ -155,7 +155,7 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
 
           {results.deals.length > 0 && (
             <div className="mb-2">
-              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                 Deals
               </div>
               {results.deals.map((d) => (
@@ -165,13 +165,13 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
                     onNavigate("deals");
                     onClose();
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-indigo-50"
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
                 >
                   <span className="flex items-center gap-2.5">
                     <Briefcase className="h-3.5 w-3.5 text-amber-600" />
-                    <span className="font-semibold text-slate-900">{d.title}</span>
+                    <span className="font-semibold text-zinc-950">{d.title}</span>
                   </span>
-                  <span className="font-semibold text-indigo-700 tabular-nums">
+                  <span className="font-semibold text-zinc-900 tabular-nums">
                     {formatMoney(d.value, d.currency)}
                   </span>
                 </button>
@@ -181,7 +181,7 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
 
           {filteredNav.length > 0 && (
             <div>
-              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                 Navigation
               </div>
               {filteredNav.map(({ id, label, icon: Icon }) => (
@@ -191,9 +191,9 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
                     onNavigate(id);
                     onClose();
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-medium text-zinc-800 hover:bg-slate-100"
                 >
-                  <Icon className="h-3.5 w-3.5 text-slate-400" />
+                  <Icon className="h-3.5 w-3.5 text-zinc-400" />
                   <span>{label}</span>
                 </button>
               ))}
@@ -201,7 +201,7 @@ export function CommandPalette({ open, onClose, onNavigate, onOpenDrawer }: Prop
           )}
 
           {!searching && !hasRecords && filteredNav.length === 0 && (
-            <div className="px-3 py-8 text-center text-slate-400">No matches found for &ldquo;{query}&rdquo;.</div>
+            <div className="px-3 py-8 text-center text-zinc-400">No matches found for &ldquo;{query}&rdquo;.</div>
           )}
         </div>
       </div>

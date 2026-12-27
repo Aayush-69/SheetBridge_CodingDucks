@@ -1,6 +1,6 @@
 export type EntityType = "contacts" | "companies" | "deals";
 export type DuplicatePolicy = "update" | "skip" | "create";
-export type NavTab = "dashboard" | "import" | "contacts" | "companies" | "deals" | "templates" | "history" | "integrations";
+export type NavTab = "dashboard" | "import" | "duplicates" | "contacts" | "companies" | "deals" | "templates" | "history" | "integrations";
 
 export interface FieldDefinition {
   key: string;
@@ -23,6 +23,7 @@ export interface CrmStats {
   companies: number;
   deals: number;
   imports: number;
+  duplicates: number;
   pipeline_by_currency: CurrencyTotal[];
   deals_by_stage: Record<string, number>;
 }
@@ -231,6 +232,14 @@ export interface SampleDataset {
 export interface DashboardData {
   stats: CrmStats;
   lead_breakdown: Array<{ status: string; count: number }>;
+  stage_funnel: Array<{ stage: string; count: number }>;
+  duplicate_count: number;
+  health_score: number;
+  roi: {
+    hours_saved: number;
+    errors_prevented: number;
+    velocity: Array<{ batch: string; rows: number; failed: number }>;
+  };
   top_companies: Array<{
     id: number;
     name: string;
@@ -299,3 +308,18 @@ export type DrawerTarget =
   | { type: "contact"; id: number }
   | { type: "company"; id: number }
   | null;
+
+export interface DuplicatePair {
+  pair_id: string;
+  entity_type: "contacts" | "companies";
+  confidence: number;
+  reasons: string[];
+  record_a: Record<string, unknown>;
+  record_b: Record<string, unknown>;
+}
+
+export interface DuplicatesResponse {
+  contacts: DuplicatePair[];
+  companies: DuplicatePair[];
+  total: number;
+}

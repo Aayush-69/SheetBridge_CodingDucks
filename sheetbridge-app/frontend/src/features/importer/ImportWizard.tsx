@@ -437,7 +437,7 @@ export function ImportWizard({ meta, onStatsChange, onGoToTab, notify }: Props) 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {/* Stepper */}
-      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-6 py-3.5 shadow-xs">
+      <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-white px-6 py-3.5 shadow-xs">
         {STEPS.map((s, idx) => {
           const done = step > s.id;
           const active = step === s.id;
@@ -449,15 +449,15 @@ export function ImportWizard({ meta, onStatsChange, onGoToTab, notify }: Props) 
                     done
                       ? "bg-emerald-600 text-white"
                       : active
-                      ? "bg-indigo-600 text-white"
-                      : "bg-slate-100 text-slate-400"
+                      ? "bg-zinc-950 text-white"
+                      : "bg-slate-100 text-zinc-400"
                   }`}
                 >
                   {done ? <Check className="h-3.5 w-3.5" /> : s.id}
                 </div>
                 <span
                   className={`hidden text-xs font-semibold sm:inline ${
-                    active ? "text-slate-900" : done ? "text-emerald-700" : "text-slate-400"
+                    active ? "text-zinc-950" : done ? "text-emerald-700" : "text-zinc-400"
                   }`}
                 >
                   {s.label}

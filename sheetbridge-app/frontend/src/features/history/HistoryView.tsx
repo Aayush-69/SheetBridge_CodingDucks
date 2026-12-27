@@ -59,7 +59,7 @@ export function HistoryView({ onStatsChange, notify, onGoImport }: Props) {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-6xl rounded-xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-400">
+      <div className="mx-auto max-w-6xl rounded-xl border border-zinc-200/80 bg-white p-10 text-center text-xs text-zinc-400">
         Loading import history...
       </div>
     );
@@ -75,7 +75,7 @@ export function HistoryView({ onStatsChange, notify, onGoImport }: Props) {
           action={
             <button
               onClick={onGoImport}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              className="rounded-lg bg-zinc-950 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
             >
               Start Your First Import
             </button>
@@ -86,11 +86,11 @@ export function HistoryView({ onStatsChange, notify, onGoImport }: Props) {
   }
 
   return (
-    <div className="mx-auto max-w-6xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+    <div className="mx-auto max-w-6xl overflow-hidden rounded-xl border border-zinc-200/80 bg-white shadow-xs">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] border-collapse text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <tr className="border-b border-zinc-200/80 bg-zinc-50 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               <th className="px-5 py-3">Batch / File</th>
               <th className="px-4 py-3">Target</th>
               <th className="px-4 py-3">Status</th>
@@ -104,23 +104,23 @@ export function HistoryView({ onStatsChange, notify, onGoImport }: Props) {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {batches.map((b) => (
-              <tr key={b.id} className="hover:bg-slate-50/70">
+              <tr key={b.id} className="hover:bg-zinc-50/70">
                 <td className="px-5 py-3">
-                  <div className="font-semibold text-slate-900">
+                  <div className="font-semibold text-zinc-950">
                     #{b.id} · {b.filename}
                   </div>
                   {b.sheet_name && (
-                    <div className="text-[11px] text-slate-400">Sheet: {b.sheet_name}</div>
+                    <div className="text-[11px] text-zinc-400">Sheet: {b.sheet_name}</div>
                   )}
                 </td>
-                <td className="px-4 py-3 font-medium text-slate-700">
+                <td className="px-4 py-3 font-medium text-zinc-800">
                   {entityLabel(b.entity_type)}
                 </td>
                 <td className="px-4 py-3">{batchBadge(b.status)}</td>
                 <td className="px-4 py-3 text-right font-semibold text-emerald-700 tabular-nums">
                   {b.created_count}
                 </td>
-                <td className="px-4 py-3 text-right font-semibold text-indigo-700 tabular-nums">
+                <td className="px-4 py-3 text-right font-semibold text-zinc-900 tabular-nums">
                   {b.updated_count}
                 </td>
                 <td className="px-4 py-3 text-right font-medium text-amber-700 tabular-nums">
@@ -129,7 +129,7 @@ export function HistoryView({ onStatsChange, notify, onGoImport }: Props) {
                 <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
                   {b.failed_count}
                 </td>
-                <td className="px-4 py-3 text-slate-500 tabular-nums">
+                <td className="px-4 py-3 text-zinc-500 tabular-nums">
                   {formatDateTime(b.created_at)}
                 </td>
                 <td className="px-5 py-3">
@@ -147,7 +147,7 @@ export function HistoryView({ onStatsChange, notify, onGoImport }: Props) {
                       <button
                         onClick={() => handleRollback(b.id)}
                         disabled={busyId === b.id}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-800 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 disabled:opacity-50"
                       >
                         <RotateCcw className="h-3 w-3" />
                         {busyId === b.id ? "Undoing..." : "Rollback"}

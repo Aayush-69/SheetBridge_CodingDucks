@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
 
+from app.core.config import EntityType
 from app.core.db import get_conn
 from app.schemas.models import AutoMapRequest, CommitImportRequest, ValidateImportRequest
 from app.services.crm_service import get_crm_stats
@@ -14,8 +16,19 @@ from app.services.import_service import (
     serialize_batch,
 )
 from app.services.mapper import auto_map_headers
+from app.services.note_parser import parse_unstructured_notes
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
+
+
+class ParseTextRequest(BaseModel):
+    entity_type: EntityType = "contacts"
+    text: str = Field(..., min_length=3)
+
+
+@router.post("/parse-text")
+def parse_text(payload: ParseTextRequest):
+    return parse_unstructured_notes(payload.entity_type, payload.text)
 
 
 @router.post("/auto-map")
