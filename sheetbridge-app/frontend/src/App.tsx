@@ -1,430 +1,313 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  CanonicalField,
-  CrmRecord,
-  DuplicateResolution,
-  PersistedState,
-  ProcessedRow,
-  RawRowData,
-  TabId,
-} from "./types";
-import { Header } from "./components/Header";
-import { Toast, type ToastMessage } from "./components/Toast";
-import { EditRowModal } from "./components/EditRowModal";
-import { InvoiceModal } from "./components/InvoiceModal";
-import { UploadCleanView } from "./views/UploadCleanView";
-import { ApprovalGateView } from "./views/ApprovalGateView";
-import { CrmInvoicesView } from "./views/CrmInvoicesView";
-import { generateMessy100Demo } from "./lib/demoData";
-import { autoMapHeaders } from "./lib/mapper";
-import { parseSpreadsheetFile } from "./lib/spreadsheet";
-import {
-  canRowBeApproved,
-  createAudit,
-  processMappedRows,
-  syncApprovedRows,
-  undoLastBatch,
-} from "./lib/engine";
-import {
-  clearAliasMemory,
-  clearPersistedState,
-  EMPTY_STATE,
-  loadAliasMemory,
-  loadState,
-  saveAlias,
-  saveState,
-} from "./lib/storage";
+import { Search, Plus } from "lucide-react";
+import type { AppMeta, DrawerTarget, NavTab } from "./types";
+import { api } from "./lib/api";
+import { Sidebar } from "./components/Sidebar";
+import { Modal } from "./components/Modal";
+import { Toast, type ToastItem } from "./components/Toast";
+import { RecordDrawer } from "./components/RecordDrawer";
+import { CommandPalette } from "./components/CommandPalette";
+import { DashboardView } from "./features/dashboard/DashboardView";
+import { DuplicatesView } from "./features/duplicates/DuplicatesView";
+import { ImportWizard } from "./features/importer/ImportWizard";
+import { ContactsView } from "./features/crm/ContactsView";
+import { CompaniesView } from "./features/crm/CompaniesView";
+import { DealsView } from "./features/crm/DealsView";
+import { TemplatesView } from "./features/templates/TemplatesView";
+import { HistoryView } from "./features/history/HistoryView";
+import { IntegrationsView } from "./features/integrations/IntegrationsView";
+
+const HEADER_META: Record<NavTab, { title: string; subtitle: string }> = {
+  dashboard: {
+    title: "Overview",
+    subtitle: "Data health, ROI metrics, import velocity, and pipeline snapshot.",
+  },
+  import: {
+    title: "Import Studio",
+    subtitle: "Upload spreadsheets or paste messy sales notes to sync clean records.",
+  },
+  duplicates: {
+    title: "Merge Studio",
+    subtitle: "Compare fuzzy duplicates side-by-side and merge without losing linked deals.",
+  },
+  contacts: {
+    title: "Contacts",
+    subtitle: "Email-deduplicated leads and customers synced from your spreadsheets.",
+  },
+  companies: {
+    title: "Companies",
+    subtitle: "Accounts linked automatically to your contacts and deals.",
+  },
+  deals: {
+    title: "Deals",
+    subtitle: "Pipeline opportunities tracked accurately per currency.",
+  },
+  templates: {
+    title: "Mapping Templates",
+    subtitle: "Reusable column mappings for recurring Excel exports.",
+  },
+  history: {
+    title: "Import History",
+    subtitle: "Audit every batch, download error CSVs, or roll back any import cleanly.",
+  },
+  integrations: {
+    title: "Webhooks & Live Sync",
+    subtitle: "Push signed JSON payloads to Zapier, Make, n8n, Slack, or any CRM endpoint after import.",
+  },
+};
 
 export default function App() {
-  const [state, setState] = useState<PersistedState>(() => loadState());
-  const [activeTab, setActiveTab] = useState<TabId>("upload");
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [editingRow, setEditingRow] = useState<ProcessedRow | null>(null);
-  const [inspectTarget, setInspectTarget] = useState<{ rec: CrmRecord; mode: "invoice" | "json" } | null>(null);
-  const [aliasCount, setAliasCount] = useState<number>(() => Object.keys(loadAliasMemory()).length);
-  const timerRef = useRef<number | null>(null);
-
-  const notify = useCallback((text: string, tone: "default" | "crimson" = "default") => {
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    const id = Date.now();
-    setToast({ id, tone, text });
-    timerRef.current = window.setTimeout(() => {
-      setToast((prev) => (prev && prev.id === id ? null : prev));
-    }, 4200);
-  }, []);
+  const [meta, setMeta] = useState<AppMeta | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<NavTab>("dashboard");
+  const [toast, setToast] = useState<ToastItem | null>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [drawerTarget, setDrawerTarget] = useState<DrawerTarget>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    saveState(state);
-  }, [state]);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const notify = useCallback((text: string, kind: "success" | "error" | "info" = "info") => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    const id = Date.now();
+    setToast({ id, kind, text });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((prev) => (prev && prev.id === id ? null : prev));
+    }, 4500);
+  }, []);
 
   useEffect(() => {
     return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
-  const ingestDataset = useCallback(
-    (payload: { filename: string; sheetName: string; headers: string[]; rows: RawRowData[] }) => {
-      const mappings = autoMapHeaders(payload.headers);
-      const processed = processMappedRows(payload.rows, mappings);
-      const dupCount = processed.filter((r) => r.issues.includes("DUPLICATE EMAIL")).length;
-      const fixedCount = processed.filter((r) => r.diffs.some((d) => d.changed)).length;
-
-      const newLogs = [
-        createAudit(
-          "CLEANED",
-          `Cleaned ${processed.length} rows (${fixedCount} normalized with Raw → Cleaned diffs).`
-        ),
-        ...(dupCount > 0
-          ? [createAudit("DUPLICATE_BLOCKED", `Blocked ${dupCount} duplicate email row(s) pending resolution.`)]
-          : []),
-        createAudit(
-          "UPLOADED",
-          `Loaded "${payload.filename}" (${payload.rows.length} rows, ${payload.headers.length} columns).`
-        ),
-      ];
-
-      setState((prev) => ({
-        ...prev,
-        filename: payload.filename,
-        sheetName: payload.sheetName,
-        headers: payload.headers,
-        rawRows: payload.rows,
-        mappings,
-        processedRows: processed,
-        auditLogs: [...newLogs, ...prev.auditLogs].slice(0, 250),
-      }));
-
-      notify(
-        `Loaded ${payload.rows.length} rows (${dupCount} duplicate${dupCount === 1 ? "" : "s"} blocked).`,
-        dupCount > 0 ? "crimson" : "default"
-      );
-    },
-    [notify]
-  );
-
-  const handleUploadFile = async (file: File) => {
+  const fetchMeta = useCallback(async () => {
     try {
-      const parsed = await parseSpreadsheetFile(file);
-      if (parsed.rows.length === 0) {
-        notify("Uploaded file contains no data rows.", "crimson");
-        return;
-      }
-      ingestDataset(parsed);
+      const data = await api.getMeta();
+      setMeta(data);
+      setLoadError(null);
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Failed to parse spreadsheet.", "crimson");
+      setLoadError(err instanceof Error ? err.message : "Could not connect to backend API.");
+    }
+  }, []);
+
+  const refreshStats = useCallback(async () => {
+    try {
+      const stats = await api.getStats();
+      setMeta((prev) => (prev ? { ...prev, stats } : prev));
+    } catch {
+      // ignore transient refresh failure
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchMeta();
+  }, [fetchMeta]);
+
+  const handleConfirmReset = async () => {
+    setResetting(true);
+    try {
+      const res = await api.resetWorkspace();
+      setMeta((prev) => (prev ? { ...prev, stats: res.stats } : prev));
+      setConfirmResetOpen(false);
+      setActiveTab("import");
+      notify("Workspace cleared.", "info");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Reset failed", "error");
+    } finally {
+      setResetting(false);
     }
   };
 
-  const handleLoadDemo = () => {
-    const demo = generateMessy100Demo();
-    ingestDataset(demo);
-  };
+  if (loadError && !meta) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900">Backend Unavailable</h2>
+          <p className="mt-2 text-xs text-slate-500">{loadError}</p>
+          <button
+            onClick={fetchMeta}
+            className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+          >
+            Retry Connection
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  const handleChangeMapping = (sourceHeader: string, targetField: CanonicalField | "") => {
-    if (targetField) {
-      saveAlias(sourceHeader, targetField);
-      setAliasCount(Object.keys(loadAliasMemory()).length);
-    }
+  if (!meta) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-sm font-medium text-slate-500">Loading SheetBridge...</div>
+      </div>
+    );
+  }
 
-    setState((prev) => {
-      const nextMappings = prev.mappings.map((m) => {
-        if (m.sourceHeader === sourceHeader) {
-          return {
-            ...m,
-            targetField,
-            confidence: targetField ? 100 : 0,
-            remembered: Boolean(targetField),
-          };
-        }
-        if (targetField && m.targetField === targetField) {
-          return { ...m, targetField: "" as const, confidence: 0, remembered: false };
-        }
-        return m;
-      });
-      const existingById = new Map(prev.processedRows.map((r) => [r.id, r]));
-      const nextProcessed = processMappedRows(prev.rawRows, nextMappings, existingById);
-      return {
-        ...prev,
-        mappings: nextMappings,
-        processedRows: nextProcessed,
-      };
-    });
-    if (targetField) {
-      notify(`Remembered alias: "${sourceHeader}" → "${targetField}" in localStorage.`);
-    }
-  };
-
-  const handleClearAliases = () => {
-    clearAliasMemory();
-    setAliasCount(0);
-    notify("Header alias memory cleared.");
-  };
-
-  const handleApproveRow = (rowId: string) => {
-    setState((prev) => {
-      const target = prev.processedRows.find((r) => r.id === rowId);
-      if (!target || !canRowBeApproved(target)) {
-        notify("Cannot approve: fix missing/invalid fields or resolve duplicate first.", "crimson");
-        return prev;
-      }
-      const nextRows = prev.processedRows.map((r) =>
-        r.id === rowId ? { ...r, approvalState: "Approved" as const } : r
-      );
-      const log = createAudit(
-        "APPROVED",
-        `Approved Row #${target.rowNumber} (${target.cleaned.full_name} · ${target.cleaned.email}).`,
-        { row_id: rowId, email: target.cleaned.email }
-      );
-      return {
-        ...prev,
-        processedRows: nextRows,
-        auditLogs: [log, ...prev.auditLogs].slice(0, 250),
-      };
-    });
-  };
-
-  const handleApproveAllSafe = () => {
-    setState((prev) => {
-      let count = 0;
-      const nextRows = prev.processedRows.map((r) => {
-        if (r.approvalState === "Pending" && r.riskStatus === "Safe" && canRowBeApproved(r)) {
-          count += 1;
-          return { ...r, approvalState: "Approved" as const };
-        }
-        return r;
-      });
-      if (count === 0) return prev;
-      const log = createAudit("APPROVED", `Bulk-approved ${count} Safe row(s).`);
-      notify(`Approved ${count} Safe row(s). Ready to sync.`);
-      return {
-        ...prev,
-        processedRows: nextRows,
-        auditLogs: [log, ...prev.auditLogs].slice(0, 250),
-      };
-    });
-  };
-
-  const handleRejectRow = (rowId: string) => {
-    setState((prev) => {
-      const target = prev.processedRows.find((r) => r.id === rowId);
-      if (!target || target.approvalState === "Synced") return prev;
-      const nextRows = prev.processedRows.map((r) =>
-        r.id === rowId
-          ? { ...r, approvalState: "Rejected" as const, rejectionReason: "Rejected at Approval Gate" }
-          : r
-      );
-      const log = createAudit(
-        "REJECTED",
-        `Rejected Row #${target.rowNumber} (${target.cleaned.email || target.cleaned.full_name || "blank"}).`,
-        { row_id: rowId, email: target.cleaned.email }
-      );
-      return {
-        ...prev,
-        processedRows: nextRows,
-        auditLogs: [log, ...prev.auditLogs].slice(0, 250),
-      };
-    });
-  };
-
-  const handleResolveDuplicate = (rowId: string, resolution: DuplicateResolution) => {
-    setState((prev) => {
-      const target = prev.processedRows.find((r) => r.id === rowId);
-      if (!target) return prev;
-
-      const existingMap = new Map(prev.processedRows.map((r) => [r.id, r]));
-      existingMap.set(rowId, {
-        ...target,
-        duplicateResolution: resolution,
-        approvalState: resolution === "skip" ? "Rejected" : "Pending",
-      });
-
-      const reprocessed = processMappedRows(prev.rawRows, prev.mappings, existingMap);
-      const log = createAudit(
-        resolution === "skip" ? "REJECTED" : "CLEANED",
-        `Duplicate Row #${target.rowNumber} marked "${resolution.replace("_", " ")}".`,
-        { row_id: rowId, email: target.cleaned.email }
-      );
-      return {
-        ...prev,
-        processedRows: reprocessed,
-        auditLogs: [log, ...prev.auditLogs].slice(0, 250),
-      };
-    });
-    notify(`Duplicate resolution set to "${resolution.replace("_", " ")}".`);
-  };
-
-  const handleSaveEdit = (rowId: string, patch: Partial<Record<CanonicalField, string>>) => {
-    setState((prev) => {
-      const target = prev.processedRows.find((r) => r.id === rowId);
-      if (!target) return prev;
-
-      const fieldToSource: Partial<Record<CanonicalField, string>> = {};
-      for (const m of prev.mappings) {
-        if (m.targetField && !fieldToSource[m.targetField]) {
-          fieldToSource[m.targetField] = m.sourceHeader;
-        }
-      }
-
-      const nextRawRows = prev.rawRows.map((rr) => {
-        if (rr.rowNumber !== target.rowNumber) return rr;
-        const copy = { ...rr.raw };
-        for (const [field, val] of Object.entries(patch)) {
-          const src = fieldToSource[field as CanonicalField];
-          if (src) copy[src] = val ?? "";
-        }
-        return { ...rr, raw: copy };
-      });
-
-      const existingMap = new Map(prev.processedRows.map((r) => [r.id, r]));
-      existingMap.set(rowId, { ...target, approvalState: "Pending" });
-      const reprocessed = processMappedRows(nextRawRows, prev.mappings, existingMap);
-
-      const log = createAudit(
-        "CLEANED",
-        `Edited Row #${target.rowNumber} and re-validated.`,
-        { row_id: rowId }
-      );
-      return {
-        ...prev,
-        rawRows: nextRawRows,
-        processedRows: reprocessed,
-        auditLogs: [log, ...prev.auditLogs].slice(0, 250),
-      };
-    });
-    notify("Row updated and re-validated.");
-  };
-
-  const handleSyncApproved = () => {
-    setState((prev) => {
-      const res = syncApprovedRows({
-        processedRows: prev.processedRows,
-        crmRecords: prev.crmRecords,
-        batches: prev.batches,
-        auditLogs: prev.auditLogs,
-        invoiceSeq: prev.invoiceSeq,
-        batchSeq: prev.batchSeq,
-      });
-      if (res.syncedCount === 0) {
-        notify("No Approved rows ready to sync. Approve rows first.", "crimson");
-        return prev;
-      }
-      notify(
-        `Synced ${res.syncedCount} row(s) (${res.createdCount} new, ${res.updatedCount} updated) in ${res.batchId}.`
-      );
-      setActiveTab("crm");
-      return {
-        ...prev,
-        processedRows: res.processedRows,
-        crmRecords: res.crmRecords,
-        batches: res.batches,
-        auditLogs: res.auditLogs,
-        invoiceSeq: res.invoiceSeq,
-        batchSeq: res.batchSeq,
-      };
-    });
-  };
-
-  const handleUndoLastBatch = () => {
-    setState((prev) => {
-      const res = undoLastBatch({
-        processedRows: prev.processedRows,
-        crmRecords: prev.crmRecords,
-        batches: prev.batches,
-        auditLogs: prev.auditLogs,
-      });
-      if (!res.undoneBatchId) {
-        notify("No active batch to roll back.", "crimson");
-        return prev;
-      }
-      notify(`Rolled back ${res.undoneBatchId}. Records restored.`, "crimson");
-      return {
-        ...prev,
-        processedRows: res.processedRows,
-        crmRecords: res.crmRecords,
-        batches: res.batches,
-        auditLogs: res.auditLogs,
-      };
-    });
-  };
-
-  const handleResetAll = () => {
-    clearPersistedState();
-    setState(EMPTY_STATE);
-    setActiveTab("upload");
-    notify("Workspace cleared (alias memory preserved).");
-  };
-
-  const gateCount = state.processedRows.filter(
-    (r) => r.approvalState === "Pending" || r.approvalState === "Approved"
-  ).length;
+  const header = HEADER_META[activeTab];
 
   return (
-    <div className="min-h-screen bg-[#0B0B0D] text-[#F5F5F5]">
-      <Header
+    <div className="flex h-screen overflow-hidden bg-canvas-dots">
+      <Sidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        totalRows={state.processedRows.length}
-        gateCount={gateCount}
-        crmCount={state.crmRecords.length}
-        onResetAll={handleResetAll}
+        onSelect={setActiveTab}
+        stats={meta.stats}
+        onRequestReset={() => setConfirmResetOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1360px] px-5 py-6 sm:px-7">
-        {activeTab === "upload" && (
-          <UploadCleanView
-            filename={state.filename}
-            sheetName={state.sheetName}
-            headers={state.headers}
-            mappings={state.mappings}
-            processedRows={state.processedRows}
-            onUploadFile={handleUploadFile}
-            onLoadDemo={handleLoadDemo}
-            onChangeMapping={handleChangeMapping}
-            onClearAliases={handleClearAliases}
-            onProceedToGate={() => setActiveTab("gate")}
-            aliasCount={aliasCount}
-          />
-        )}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200/80 bg-white/85 px-7 py-3 backdrop-blur-md">
+          <div>
+            <h1 className="font-display text-[17px] font-bold tracking-tight text-zinc-950">
+              {header.title}
+            </h1>
+            <p className="text-[11.5px] text-zinc-500">{header.subtitle}</p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={() => setPaletteOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50/80 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Search CRM...</span>
+              <kbd className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
+                Ctrl K
+              </kbd>
+            </button>
+            {activeTab !== "import" && (
+              <button
+                onClick={() => setActiveTab("import")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-zinc-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Import
+              </button>
+            )}
+          </div>
+        </header>
 
-        {activeTab === "gate" && (
-          <ApprovalGateView
-            rows={state.processedRows}
-            onApproveRow={handleApproveRow}
-            onApproveAllSafe={handleApproveAllSafe}
-            onRejectRow={handleRejectRow}
-            onEditRow={setEditingRow}
-            onResolveDuplicate={handleResolveDuplicate}
-            onSyncApproved={handleSyncApproved}
-            onGoToUpload={() => setActiveTab("upload")}
-          />
-        )}
+        <main className="flex-1 overflow-y-auto px-7 py-6">
+          {activeTab === "dashboard" && (
+            <DashboardView
+              onNavigate={setActiveTab}
+              onOpenDrawer={setDrawerTarget}
+              onStatsChange={refreshStats}
+              notify={notify}
+            />
+          )}
 
-        {activeTab === "crm" && (
-          <CrmInvoicesView
-            crmRecords={state.crmRecords}
-            batches={state.batches}
-            auditLogs={state.auditLogs}
-            onUndoLastBatch={handleUndoLastBatch}
-            onInspectInvoice={(rec, mode) => setInspectTarget({ rec, mode })}
-            onGoToGate={() => setActiveTab("gate")}
-          />
-        )}
-      </main>
+          {activeTab === "duplicates" && (
+            <DuplicatesView
+              onStatsChange={refreshStats}
+              notify={notify}
+              onGoImport={() => setActiveTab("import")}
+            />
+          )}
 
-      <EditRowModal
-        row={editingRow}
-        onClose={() => setEditingRow(null)}
-        onSave={handleSaveEdit}
-      />
+          {activeTab === "import" && (
+            <ImportWizard
+              meta={meta}
+              onStatsChange={refreshStats}
+              onGoToTab={setActiveTab}
+              notify={notify}
+            />
+          )}
 
-      <InvoiceModal
-        record={inspectTarget?.rec ?? null}
-        initialMode={inspectTarget?.mode ?? "invoice"}
-        onClose={() => setInspectTarget(null)}
-      />
+          {activeTab === "contacts" && (
+            <ContactsView
+              leadStatuses={meta.lead_statuses}
+              onStatsChange={refreshStats}
+              notify={notify}
+              onGoImport={() => setActiveTab("import")}
+              onOpenDrawer={setDrawerTarget}
+            />
+          )}
+
+          {activeTab === "companies" && (
+            <CompaniesView
+              onStatsChange={refreshStats}
+              notify={notify}
+              onGoImport={() => setActiveTab("import")}
+              onOpenDrawer={setDrawerTarget}
+            />
+          )}
+
+          {activeTab === "deals" && (
+            <DealsView
+              stages={meta.deal_stages}
+              currencies={meta.currencies}
+              onStatsChange={refreshStats}
+              notify={notify}
+              onGoImport={() => setActiveTab("import")}
+            />
+          )}
+
+          {activeTab === "templates" && (
+            <TemplatesView notify={notify} onGoImport={() => setActiveTab("import")} />
+          )}
+
+          {activeTab === "history" && (
+            <HistoryView
+              onStatsChange={refreshStats}
+              notify={notify}
+              onGoImport={() => setActiveTab("import")}
+            />
+          )}
+
+          {activeTab === "integrations" && <IntegrationsView notify={notify} />}
+        </main>
+      </div>
+
+      <Modal
+        open={confirmResetOpen}
+        title="Clear Workspace Data?"
+        subtitle="This permanently deletes all imported contacts, companies, deals, templates, and import history."
+        onClose={() => setConfirmResetOpen(false)}
+        maxWidthClass="max-w-md"
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            onClick={() => setConfirmResetOpen(false)}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleConfirmReset}
+            disabled={resetting}
+            className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+          >
+            {resetting ? "Clearing..." : "Clear All Data"}
+          </button>
+        </div>
+      </Modal>
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
+
+      <RecordDrawer
+        target={drawerTarget}
+        onClose={() => setDrawerTarget(null)}
+        onOpenTarget={setDrawerTarget}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={setActiveTab}
+        onOpenDrawer={setDrawerTarget}
+      />
     </div>
   );
 }
