@@ -117,9 +117,9 @@ def _extract_role(text: str) -> str:
 
 
 def _extract_company(text: str, email: str) -> str:
-    # Explicit "at/from/of/@ Company"
+    # Explicit "with/from/at/company: Company"
     m = re.search(
-        r"\b(?:from|at|company[:\s]+|org(?:anization)?[:\s]+)\s*([A-Z][A-Za-z0-9&.\- ]{1,38}?)(?=(?:,|;|\n|\bemail\b|\bphone\b|\bmob|\btel\b|\bcall\b|\bdeal\b|\bvalue\b|\bstage\b|\bfor\b|\bdue\b|\$|₹|€|£|$))",
+        r"\b(?:with|from|at|company[:\s]+|org(?:anization)?[:\s]+)\s*([A-Z][A-Za-z0-9&.\- ]{1,38}?)(?=(?:,|;|\n|\bemail\b|\bphone\b|\bmob|\btel\b|\bcall\b|\bdeal\b|\bvalue\b|\bstage\b|\bfor\b|\bdue\b|\$|₹|€|£|$))",
         text,
     )
     if m:
@@ -163,11 +163,18 @@ def _extract_name(text: str, email: str, company: str, role: str) -> str:
 
 
 def _extract_deal_title(text: str, company: str) -> str:
+    # Prefer "for <project>" first so "Deal with Prism Labs for CRM Sync" yields "CRM Sync"
     m = re.search(
-        r"\b(?:for|deal[:\s]+|project[:\s]+|opportunity[:\s]+)\s*([A-Za-z0-9][A-Za-z0-9 &/\-]{2,48}?)(?=(?:,|;|\n|\bemail\b|\bphone\b|\bdue\b|\bstage\b|\bclose\b|\bwith\b|\$|₹|€|£|$))",
+        r"\b(?:for|project[:\s]+|opportunity[:\s]+)\s*([A-Za-z0-9][A-Za-z0-9 &/\-]{2,48}?)(?=(?:,|;|\n|\bemail\b|\bphone\b|\bdue\b|\bstage\b|\bclose\b|\bwith\b|\$|₹|€|£|$))",
         text,
         flags=re.IGNORECASE,
     )
+    if not m:
+        m = re.search(
+            r"\bdeal[:\s]+([A-Za-z0-9][A-Za-z0-9 &/\-]{2,48}?)(?=(?:,|;|\n|\bemail\b|\bphone\b|\bdue\b|\bstage\b|\bclose\b|\bwith\b|\$|₹|€|£|$))",
+            text,
+            flags=re.IGNORECASE,
+        )
     if m:
         t = m.group(1).strip(" .,-")
         if t and "@" not in t:
