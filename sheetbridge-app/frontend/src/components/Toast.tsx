@@ -1,31 +1,29 @@
-import { CheckCircle2, AlertCircle, X } from "lucide-react";
+import { AlertTriangle, Check, X } from "lucide-react";
 
-export interface ToastItem {
+export interface ToastMessage {
   id: number;
-  kind: "success" | "error" | "info";
+  tone: "default" | "crimson";
   text: string;
 }
 
-export function Toast({ toast, onDismiss }: { toast: ToastItem | null; onDismiss: () => void }) {
+export function Toast({ toast, onDismiss }: { toast: ToastMessage | null; onDismiss: () => void }) {
   if (!toast) return null;
-  const styles =
-    toast.kind === "error"
-      ? "border-rose-200 bg-rose-50 text-rose-800"
-      : toast.kind === "success"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-      : "border-slate-200 bg-white text-slate-800";
-
+  const isErr = toast.tone === "crimson";
   return (
     <div
-      className={`fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg ${styles}`}
+      className={`no-print fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-2xl ${
+        isErr
+          ? "border-[#DC2626] bg-[#4C0519] text-[#F5F5F5]"
+          : "border-[#3F3F46] bg-[#141418] text-[#F5F5F5]"
+      }`}
     >
-      {toast.kind === "error" ? (
-        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+      {isErr ? (
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
       ) : (
-        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#F5F5F5]" />
       )}
       <span className="flex-1 leading-relaxed">{toast.text}</span>
-      <button onClick={onDismiss} className="opacity-60 hover:opacity-100" aria-label="Dismiss">
+      <button onClick={onDismiss} className="text-[#A1A1AA] hover:text-white" aria-label="Dismiss">
         <X className="h-3.5 w-3.5" />
       </button>
     </div>
