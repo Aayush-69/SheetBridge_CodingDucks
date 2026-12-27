@@ -1,0 +1,340 @@
+from __future__ import annotations
+
+import sqlite3
+
+from fastapi import APIRouter, HTTPException, Query
+
+from app.core.db import get_conn, utc_now
+from app.schemas.models import (
+    CompanyCreateRequest,
+    CompanyUpdateRequest,
+    ContactCreateRequest,
+    ContactUpdateRequest,
+    DealCreateRequest,
+    DealUpdateRequest,
+)
+from app.services.cleaner import clean_date, clean_domain, clean_email, clean_phone, clean_currency
+from app.services.crm_service import _ensure_company, get_crm_stats, upsert_company, upsert_contact, upsert_deal
+from app.services.validator import is_valid_email
+
+router = APIRouter(prefix="/api/crm", tags=["crm"])
+
+
+@router.get("/stats")
+def stats():
+    with get_conn() as conn:
+        return get_crm_stats(conn)
+
+
+# ---------------------------------------------------------------------------
+# Contacts
+# ---------------------------------------------------------------------------
+@router.get("/contacts")
+def list_contacts(q: str = Query(default="")):
+    term = f"%{q.strip().lower()}%"
+    with get_conn() as conn:
+        if q.strip():
+            rows = conn.execute(
+                """
+                SELECT * FROM contacts
+                WHERE lower(first_name) LIKE ? OR lower(last_name) LIKE ?
+                   OR lower(email) LIKE ? OR lower(company_name) LIKE ?
+                   OR lower(phone) LIKE ?
+                ORDER BY updated_at DESC, id DESC
+                """,
+                (term, term, term, term, term),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM contacts ORDER BY updated_at DESC, id DESC").fetchall()
+        return {"contacts": [dict(r) for r in rows]}
+
+
+@router.post("/contacts")
+def create_contact(payload: ContactCreateRequest):
+    email = clean_email(payload.email, True)
+    if not is_valid_email(email):
+        raise HTTPException(status_code=400, detail=f"Invalid email: '{payload.email}'")
+    data = payload.model_dump()
+    data["email"] = email
+    data["phone"] = clean_phone(payload.phone, True)
+    with get_conn() as conn:
+        existing = conn.execute("SELECT id FROM contacts WHERE lower(email) = ?", (email,)).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail=f"Contact with email '{email}' already exists.")
+        _, cid = upsert_contact(conn, data, policy="update")
+        row = conn.execute("SELECT * FROM contacts WHERE id = ?", (cid,)).fetchone()
+        return dict(row)
+
+
+@router.patch("/contacts/{contact_id}")
+def update_contact(contact_id: int, payload: ContactUpdateRequest):
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Contact not found")
+        fields = payload.model_dump(exclude_unset=True)
+        merged = dict(row)
+        merged.update(fields)
+        if "email" in fields:
+            em = clean_email(fields["email"], True)
+            if not is_valid_email(em):
+                raise HTTPException(status_code=400, detail=f"Invalid email: '{fields['email']}'")
+            merged["email"] = em
+        if "phone" in fields:
+            merged["phone"] = clean_phone(fields["phone"], True)
+        if "company_name" in fields:
+            comp_id, resolved_co = _ensure_company(conn, fields["company_name"] or "")
+            merged["company_id"] = comp_id
+            merged["company_name"] = resolved_co
+        try:
+            conn.execute(
+                """
+                UPDATE contacts
+                SET first_name = ?, last_name = ?, email = ?, phone = ?, job_title = ?,
+                    company_id = ?, company_name = ?, lead_status = ?, source = ?, city = ?, country = ?,
+                    notes = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    merged["first_name"], merged["last_name"], merged["email"], merged["phone"],
+                    merged["job_title"], merged["company_id"], merged["company_name"], merged["lead_status"],
+                    merged["source"], merged["city"], merged["country"], merged["notes"],
+                    utc_now(), contact_id,
+                ),
+            )
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail=f"Email '{merged['email']}' is already used by another contact.")
+        updated = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+        return dict(updated)
+
+
+@router.delete("/contacts/{contact_id}")
+def delete_contact(contact_id: int):
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Contact not found")
+        return {"deleted": True, "id": contact_id}
+
+
+# ---------------------------------------------------------------------------
+# Companies
+# ---------------------------------------------------------------------------
+@router.get("/companies")
+def list_companies(q: str = Query(default="")):
+    term = f"%{q.strip().lower()}%"
+    with get_conn() as conn:
+        base_sql = """
+            SELECT c.*,
+                   (SELECT COUNT(*) FROM contacts ct WHERE ct.company_id = c.id) AS contact_count,
+                   (SELECT COUNT(*) FROM deals d WHERE d.company_id = c.id) AS deal_count
+            FROM companies c
+        """
+        if q.strip():
+            rows = conn.execute(
+                base_sql + " WHERE lower(c.name) LIKE ? OR lower(c.domain) LIKE ? OR lower(c.industry) LIKE ? ORDER BY c.updated_at DESC, c.id DESC",
+                (term, term, term),
+            ).fetchall()
+        else:
+            rows = conn.execute(base_sql + " ORDER BY c.updated_at DESC, c.id DESC").fetchall()
+
+        # Attach per-currency deal totals so currencies are never mixed
+        deal_totals = conn.execute(
+            """
+            SELECT company_id, currency, ROUND(SUM(value), 2) AS total
+            FROM deals
+            WHERE company_id IS NOT NULL
+            GROUP BY company_id, currency
+            """
+        ).fetchall()
+        totals_map: dict[int, list[dict]] = {}
+        for dt in deal_totals:
+            totals_map.setdefault(dt["company_id"], []).append({"currency": dt["currency"], "total": dt["total"]})
+
+        companies = []
+        for r in rows:
+            item = dict(r)
+            item["deal_totals"] = totals_map.get(r["id"], [])
+            companies.append(item)
+        return {"companies": companies}
+
+
+@router.post("/companies")
+def create_company(payload: CompanyCreateRequest):
+    data = payload.model_dump()
+    data["domain"] = clean_domain(payload.domain)
+    if data["email"]:
+        data["email"] = clean_email(data["email"], True)
+        if not is_valid_email(data["email"]):
+            raise HTTPException(status_code=400, detail=f"Invalid email: '{payload.email}'")
+    data["phone"] = clean_phone(payload.phone, True)
+    with get_conn() as conn:
+        existing = conn.execute("SELECT id FROM companies WHERE lower(name) = ?", (data["name"].strip().lower(),)).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail=f"Company '{data['name']}' already exists.")
+        _, cid = upsert_company(conn, data, policy="update")
+        row = conn.execute("SELECT * FROM companies WHERE id = ?", (cid,)).fetchone()
+        item = dict(row)
+        item["contact_count"] = 0
+        item["deal_count"] = 0
+        item["deal_totals"] = []
+        return item
+
+
+@router.patch("/companies/{company_id}")
+def update_company(company_id: int, payload: CompanyUpdateRequest):
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Company not found")
+        fields = payload.model_dump(exclude_unset=True)
+        merged = dict(row)
+        merged.update(fields)
+        if "domain" in fields:
+            merged["domain"] = clean_domain(fields["domain"])
+        if "email" in fields and fields["email"]:
+            em = clean_email(fields["email"], True)
+            if not is_valid_email(em):
+                raise HTTPException(status_code=400, detail=f"Invalid email: '{fields['email']}'")
+            merged["email"] = em
+        try:
+            conn.execute(
+                """
+                UPDATE companies
+                SET name = ?, domain = ?, industry = ?, size = ?, phone = ?, email = ?,
+                    city = ?, country = ?, owner = ?, notes = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    merged["name"], merged["domain"], merged["industry"], merged["size"],
+                    merged["phone"], merged["email"], merged["city"], merged["country"],
+                    merged["owner"], merged["notes"], utc_now(), company_id,
+                ),
+            )
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="A company with that name or domain already exists.")
+        updated = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+        return dict(updated)
+
+
+@router.delete("/companies/{company_id}")
+def delete_company(company_id: int):
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM companies WHERE id = ?", (company_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Company not found")
+        return {"deleted": True, "id": company_id}
+
+
+# ---------------------------------------------------------------------------
+# Deals
+# ---------------------------------------------------------------------------
+@router.get("/deals")
+def list_deals(q: str = Query(default=""), stage: str = Query(default="")):
+    with get_conn() as conn:
+        clauses = []
+        params: list[str] = []
+        if q.strip():
+            term = f"%{q.strip().lower()}%"
+            clauses.append("(lower(title) LIKE ? OR lower(company_name) LIKE ? OR lower(contact_email) LIKE ? OR lower(owner) LIKE ?)")
+            params.extend([term, term, term, term])
+        if stage.strip():
+            clauses.append("stage = ?")
+            params.append(stage.strip())
+        where_sql = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = conn.execute(
+            f"SELECT * FROM deals{where_sql} ORDER BY updated_at DESC, id DESC",
+            params,
+        ).fetchall()
+        totals = conn.execute(
+            f"""
+            SELECT currency, COUNT(*) AS deal_count, ROUND(SUM(value), 2) AS total_value
+            FROM deals{where_sql}
+            GROUP BY currency
+            ORDER BY total_value DESC
+            """,
+            params,
+        ).fetchall()
+        return {"deals": [dict(r) for r in rows], "totals_by_currency": [dict(t) for t in totals]}
+
+
+@router.post("/deals")
+def create_deal(payload: DealCreateRequest):
+    cur_code, cur_err = clean_currency(payload.currency)
+    if cur_err:
+        raise HTTPException(status_code=400, detail=cur_err)
+    cd, cd_err = clean_date(payload.close_date)
+    if cd_err:
+        raise HTTPException(status_code=400, detail=cd_err)
+    if payload.contact_email and not is_valid_email(clean_email(payload.contact_email, True)):
+        raise HTTPException(status_code=400, detail=f"Invalid contact email: '{payload.contact_email}'")
+    data = payload.model_dump()
+    data["currency"] = cur_code
+    data["close_date"] = cd
+    data["value"] = max(0.0, round(float(payload.value), 2))
+    with get_conn() as conn:
+        _, did = upsert_deal(conn, data, policy="create")
+        row = conn.execute("SELECT * FROM deals WHERE id = ?", (did,)).fetchone()
+        return dict(row)
+
+
+@router.patch("/deals/{deal_id}")
+def update_deal(deal_id: int, payload: DealUpdateRequest):
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM deals WHERE id = ?", (deal_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Deal not found")
+        fields = payload.model_dump(exclude_unset=True)
+        merged = dict(row)
+        merged.update(fields)
+        if "currency" in fields:
+            cur_code, cur_err = clean_currency(fields["currency"])
+            if cur_err:
+                raise HTTPException(status_code=400, detail=cur_err)
+            merged["currency"] = cur_code
+        if "close_date" in fields:
+            cd, cd_err = clean_date(fields["close_date"])
+            if cd_err:
+                raise HTTPException(status_code=400, detail=cd_err)
+            merged["close_date"] = cd
+        if "value" in fields and fields["value"] is not None:
+            if float(fields["value"]) < 0:
+                raise HTTPException(status_code=400, detail="Deal value cannot be negative")
+            merged["value"] = round(float(fields["value"]), 2)
+        if "company_name" in fields:
+            comp_id, resolved_co = _ensure_company(conn, fields["company_name"] or "")
+            merged["company_id"] = comp_id
+            merged["company_name"] = resolved_co
+        if "contact_email" in fields:
+            ce = clean_email(fields["contact_email"] or "", True)
+            merged["contact_email"] = ce
+            if ce:
+                c = conn.execute("SELECT id FROM contacts WHERE lower(email) = ?", (ce,)).fetchone()
+                merged["contact_id"] = c["id"] if c else None
+            else:
+                merged["contact_id"] = None
+        conn.execute(
+            """
+            UPDATE deals
+            SET title = ?, company_id = ?, company_name = ?, contact_id = ?, contact_email = ?,
+                value = ?, currency = ?, stage = ?, close_date = ?, owner = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                merged["title"], merged["company_id"], merged["company_name"],
+                merged["contact_id"], merged["contact_email"],
+                merged["value"], merged["currency"], merged["stage"], merged["close_date"],
+                merged["owner"], merged["notes"], utc_now(), deal_id,
+            ),
+        )
+        updated = conn.execute("SELECT * FROM deals WHERE id = ?", (deal_id,)).fetchone()
+        return dict(updated)
+
+
+@router.delete("/deals/{deal_id}")
+def delete_deal(deal_id: int):
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM deals WHERE id = ?", (deal_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Deal not found")
+        return {"deleted": True, "id": deal_id}

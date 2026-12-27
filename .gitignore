@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.venv/
+venv/
+.pytest_cache/
+
+# Local databases & WAL files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+
+# Node / Frontend
+node_modules/
+sheetbridge-app/frontend/dist/
+npm-debug.log*
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Large duplicate archive (keep individual pitch assets in pitch/)
+pitch/SheetBridge_Hackathon_Package.zip
